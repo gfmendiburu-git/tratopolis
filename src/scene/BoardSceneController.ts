@@ -17,6 +17,11 @@ import {
   getOccupantOffset,
   type TileTransform,
 } from './boardLayout';
+import {
+  buildCharacterMovementPlan,
+  sampleMovementPlan,
+  type CharacterMovementPlan,
+} from './characterMotion';
 import { ColorGradedRenderer } from './colorGrading';
 import {
   buildDiceTrajectory,
@@ -54,13 +59,8 @@ interface CharacterVisualEntry {
 
 interface ActiveMoveAnimation {
   playerId: string;
-  waypoints: THREE.Vector3[];
-  tileIndices: number[];
-  style: MovementStyleId;
+  plan: CharacterMovementPlan;
   elapsed: number;
-  duration: number;
-  totalDist: number;
-  directToJail: boolean;
   onComplete?: () => void;
 }
 
@@ -573,50 +573,19 @@ export class BoardSceneController {
       return;
     }
 
-    // Build smooth corner-curved path waypoints
-    const rawPoints: THREE.Vector3[] = tileIndices.map((idx, i) => {
-      if (i === tileIndices.length - 1) return entry.targetPos.clone();
-      const tf = this.layout[idx];
-      return new THREE.Vector3(tf.center.x, 0.09, tf.center.z);
+    const plan = buildCharacterMovementPlan({
+      tileIndices,
+      layout: this.layout,
+      startPos: entry.container.position.clone().setY(0.09),
+      endPos: entry.targetPos.clone().setY(0.09),
+      style: req.style,
+      directToJail: req.directToJail,
     });
-
-    const waypoints: THREE.Vector3[] = [];
-    for (let i = 0; i < rawPoints.length; i++) {
-      if (i > 0 && i < rawPoints.length - 1 && tileIndices[i] % 10 === 0 && !req.directToJail) {
-        // Round the corner softly with 3 smooth curve samples
-        const prev = rawPoints[i - 1];
-        const corner = rawPoints[i];
-        const next = rawPoints[i + 1];
-        const pIn = corner.clone().lerp(prev, 0.34);
-        const pOut = corner.clone().lerp(next, 0.34);
-        const pMid = pIn.clone().lerp(pOut, 0.5).lerp(corner, 0.52);
-        waypoints.push(pIn, pMid, pOut);
-      } else {
-        waypoints.push(rawPoints[i]);
-      }
-    }
-
-    let totalDist = 0;
-    for (let i = 1; i < waypoints.length; i++) {
-      totalDist += waypoints[i].distanceTo(waypoints[i - 1]);
-    }
-
-    const stepsCount = tileIndices.length - 1;
-    const duration = req.directToJail
-      ? 0.72
-      : req.style === 'jump'
-        ? Math.max(0.42, stepsCount * 0.36)
-        : Math.max(0.36, stepsCount * 0.29);
 
     this.activeMove = {
       playerId: req.playerId,
-      waypoints,
-      tileIndices,
-      style: req.style,
+      plan,
       elapsed: 0,
-      duration,
-      totalDist,
-      directToJail: req.directToJail,
       onComplete: req.onComplete,
     };
   }
@@ -664,42 +633,6 @@ export class BoardSceneController {
     updateShadow(this.die2Shadow, p2);
   }
 
-  private samplePathAtFraction(
-    waypoints: THREE.Vector3[],
-    fraction: number,
-  ): { pos: THREE.Vector3; dir: THREE.Vector3; curvature: number } {
-    const clamped = THREE.MathUtils.clamp(fraction, 0, 1);
-    const segLengths: number[] = [];
-    let total = 0;
-    for (let i = 1; i < waypoints.length; i++) {
-      const len = waypoints[i].distanceTo(waypoints[i - 1]);
-      segLengths.push(len);
-      total += len;
-    }
-    const targetDist = clamped * total;
-    let acc = 0;
-    for (let i = 0; i < segLengths.length; i++) {
-      const nextAcc = acc + segLengths[i];
-      if (targetDist <= nextAcc || i === segLengths.length - 1) {
-        const localT = segLengths[i] > 0.0001 ? (targetDist - acc) / segLengths[i] : 1;
-        const pos = waypoints[i].clone().lerp(waypoints[i + 1], localT);
-        const dir = waypoints[i + 1].clone().sub(waypoints[i]).normalize();
-        let curvature = 0;
-        if (i + 2 < waypoints.length) {
-          const nextDir = waypoints[i + 2].clone().sub(waypoints[i + 1]).normalize();
-          curvature = dir.x * nextDir.z - dir.z * nextDir.x;
-        }
-        return { pos, dir, curvature };
-      }
-      acc = nextAcc;
-    }
-    return {
-      pos: waypoints[waypoints.length - 1].clone(),
-      dir: new THREE.Vector3(1, 0, 0),
-      curvature: 0,
-    };
-  }
-
   private updateMove(dt: number): {
     pos: THREE.Vector3;
     dir: THREE.Vector3;
@@ -715,54 +648,20 @@ export class BoardSceneController {
     }
 
     mv.elapsed += dt;
-    const progress = Math.min(1, mv.elapsed / mv.duration);
-    // Smooth entry/exit easing without abrupt stops
-    const eased =
-      progress < 0.12
-        ? (progress / 0.12) * (progress / 0.12) * 0.12
-        : progress > 0.88
-          ? 1 - ((1 - progress) / 0.12) * ((1 - progress) / 0.12) * 0.12
-          : progress;
+    const sample = sampleMovementPlan(mv.plan, mv.elapsed);
+    entry.instance.setAnimationState(sample.animState);
+    entry.container.position.set(sample.position.x, 0.09 + sample.hopY, sample.position.z);
 
-    const { pos, dir, curvature } = this.samplePathAtFraction(mv.waypoints, eased);
-
-    // Compute jump arc vs walk stride
-    let hopY = 0;
-    if (mv.directToJail) {
-      hopY = Math.sin(progress * Math.PI) * 2.8;
-      entry.instance.setAnimationState('jump');
-    } else if (mv.style === 'jump') {
-      const totalSteps = Math.max(1, mv.tileIndices.length - 1);
-      const stepFloat = eased * totalSteps;
-      const stepIdx = Math.min(totalSteps - 1, Math.floor(stepFloat));
-      const inStep = stepFloat - stepIdx;
-      const isFinalSegment = stepIdx === totalSteps - 1;
-
-      // Short low hop across the tile boundary (0..0.46), then brisk run across tile ground (0.46..1.0)
-      if (inStep < 0.46 && !(isFinalSegment && progress > 0.82)) {
-        const flightT = inStep / 0.46;
-        hopY = Math.sin(flightT * Math.PI) * 0.54;
-        entry.instance.setAnimationState('jump');
-      } else {
-        hopY = 0;
-        entry.instance.setAnimationState('run');
-      }
-    } else {
-      entry.instance.setAnimationState('walk');
-    }
-
-    entry.container.position.set(pos.x, 0.09 + hopY, pos.z);
-
-    // Progressive shortest-angle yaw rotation (no sudden snapping)
-    const targetYaw = Math.atan2(dir.x, dir.z);
+    // Progressive shortest-angle yaw rotation (smooth corner turning, no sudden snapping)
+    const targetYaw = Math.atan2(sample.direction.x, sample.direction.z);
     let diff = targetYaw - entry.currentYaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    entry.currentYaw += diff * Math.min(1, dt * 12);
+    entry.currentYaw += diff * Math.min(1, dt * 11);
     entry.container.rotation.y = entry.currentYaw;
 
-    if (progress >= 1) {
-      entry.currentTile = mv.tileIndices[mv.tileIndices.length - 1];
+    if (mv.elapsed >= mv.plan.totalDuration) {
+      entry.currentTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
       entry.container.position.copy(entry.targetPos);
       entry.instance.setAnimationState('idle');
       const cb = mv.onComplete;
@@ -771,7 +670,12 @@ export class BoardSceneController {
       return null;
     }
 
-    return { pos, dir, progress, curvature };
+    return {
+      pos: sample.position,
+      dir: sample.direction,
+      progress: sample.progress,
+      curvature: sample.curvature,
+    };
   }
 
   private updateCamera(

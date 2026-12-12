@@ -138,8 +138,8 @@ function resolveRelativeUrl(baseUrl: string, path: string): string {
 
 const CLIP_TIME_SCALES: Record<AnimationClipState, number> = {
   idle: 1.0,
-  walk: 1.65,
-  run: 1.35,
+  walk: 1.15,
+  run: 1.15,
   jump: 1.0,
 };
 
@@ -380,7 +380,7 @@ class AssetResourceManager {
           nextAction.setEffectiveTimeScale(CLIP_TIME_SCALES[nextState]);
           nextAction.reset();
           if (this.activeAction && this.activeAction !== nextAction) {
-            nextAction.crossFadeFrom(this.activeAction, 0.14, true);
+            nextAction.crossFadeFrom(this.activeAction, 0.09, true);
           }
           nextAction.play();
           this.activeAction = nextAction;

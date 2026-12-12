@@ -31,22 +31,25 @@ export class CharacterPreviewController {
     this.camera.position.set(0, 0.92, 2.75);
     this.camera.lookAt(0, 0.58, 0);
 
-    // Soft studio lighting: warm front key + balanced side fills so both sides read clearly
-    const hemi = new THREE.HemisphereLight('#FFF8EE', '#CBB6F0', 0.95);
+    // Bright soft studio lighting: ambient bounce + warm front key + balanced left/right fills
+    const ambient = new THREE.AmbientLight('#FFFBF4', 0.65);
+    this.scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight('#FFFFFF', '#E6D8FF', 1.15);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#FFF7EC', 1.15);
-    keyLight.position.set(1.8, 3.2, 3.0);
+    const keyLight = new THREE.DirectionalLight('#FFFBF2', 1.55);
+    keyLight.position.set(1.8, 3.6, 4.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(512, 512);
     this.scene.add(keyLight);
 
-    const leftFill = new THREE.DirectionalLight('#D6F2FF', 0.55);
-    leftFill.position.set(-2.6, 1.5, 1.8);
+    const leftFill = new THREE.DirectionalLight('#E0F5FF', 0.85);
+    leftFill.position.set(-3.2, 2.0, 2.6);
     this.scene.add(leftFill);
 
-    const rightFill = new THREE.DirectionalLight('#FFE4EC', 0.48);
-    rightFill.position.set(2.6, 1.4, -0.8);
+    const rightFill = new THREE.DirectionalLight('#FFF0F5', 0.78);
+    rightFill.position.set(3.2, 1.8, 1.6);
     this.scene.add(rightFill);
 
     // Cute toy pedestal disc

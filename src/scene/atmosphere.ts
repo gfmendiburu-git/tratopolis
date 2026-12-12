@@ -123,11 +123,14 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
   moon.visible = false;
   group.add(moon);
 
-  // Lights
-  const hemiLight = new THREE.HemisphereLight('#DDF6FF', '#C5B0E8', 0.92);
+  // Lights (bright, cheerful, balanced fill across all three atmospheres)
+  const ambientLight = new THREE.AmbientLight('#FFF9F0', 0.55);
+  scene.add(ambientLight);
+
+  const hemiLight = new THREE.HemisphereLight('#F2FAFF', '#E2D4FF', 1.15);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#FFF7E8', 1.25);
+  const sunLight = new THREE.DirectionalLight('#FFFBF0', 1.55);
   sunLight.position.set(16, 26, 18);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
@@ -141,8 +144,8 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
   sunLight.shadow.bias = -0.0008;
   scene.add(sunLight);
 
-  const fillLight = new THREE.DirectionalLight('#C8D9FF', 0.42);
-  fillLight.position.set(-14, 12, -14);
+  const fillLight = new THREE.DirectionalLight('#DDF0FF', 0.68);
+  fillLight.position.set(-14, 14, -14);
   scene.add(fillLight);
 
   // 4 warm corner lamppost lights (boosted at sunset & night)
@@ -154,7 +157,7 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
     [-4.2, 4.2],
   ];
   for (const [lx, lz] of lampCoords) {
-    const pt = new THREE.PointLight('#FFD372', 0, 14, 1.5);
+    const pt = new THREE.PointLight('#FFD372', 0, 16, 1.4);
     pt.position.set(lx, 2.2, lz);
     scene.add(pt);
     lampLights.push(pt);
@@ -165,60 +168,66 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       skyUniforms.uTopColor.value.set('#38AFFF');
       skyUniforms.uMidColor.value.set('#96EBFF');
       skyUniforms.uHorizonColor.value.set('#FFF4DC');
-      scene.fog = new THREE.Fog('#D9F3FF', 42, 108);
-      hemiLight.color.set('#E3F7FF');
-      hemiLight.groundColor.set('#CEBCEB');
-      hemiLight.intensity = 0.95;
-      sunLight.color.set('#FFF8EB');
-      sunLight.intensity = 1.22;
+      scene.fog = new THREE.Fog('#D9F3FF', 48, 118);
+      ambientLight.color.set('#FFFDF8');
+      ambientLight.intensity = 0.56;
+      hemiLight.color.set('#F2FAFF');
+      hemiLight.groundColor.set('#E2D4FF');
+      hemiLight.intensity = 1.15;
+      sunLight.color.set('#FFFBF0');
+      sunLight.intensity = 1.55;
       sunLight.position.set(16, 28, 18);
-      fillLight.color.set('#CBE4FF');
-      fillLight.intensity = 0.42;
+      fillLight.color.set('#DDF0FF');
+      fillLight.intensity = 0.68;
       cloudMat.color.set('#FFFFFF');
       cloudMat.emissive.set('#FFF4DC');
-      cloudMat.emissiveIntensity = 0.14;
+      cloudMat.emissiveIntensity = 0.16;
       starMat.opacity = 0;
       moon.visible = false;
       lampLights.forEach((l) => (l.intensity = 0));
     } else if (id === 'sunset') {
-      skyUniforms.uTopColor.value.set('#5C3CA8');
-      skyUniforms.uMidColor.value.set('#FF7F9E');
-      skyUniforms.uHorizonColor.value.set('#FFD485');
-      scene.fog = new THREE.Fog('#F7B5AD', 38, 102);
-      hemiLight.color.set('#FFD0B8');
-      hemiLight.groundColor.set('#6A468E');
-      hemiLight.intensity = 0.88;
-      sunLight.color.set('#FFBC7D');
-      sunLight.intensity = 1.15;
-      sunLight.position.set(-22, 16, 16);
-      fillLight.color.set('#B48CFF');
-      fillLight.intensity = 0.48;
+      skyUniforms.uTopColor.value.set('#6A47BA');
+      skyUniforms.uMidColor.value.set('#FF87A5');
+      skyUniforms.uHorizonColor.value.set('#FFD891');
+      scene.fog = new THREE.Fog('#F7B5AD', 44, 112);
+      ambientLight.color.set('#FFE8DB');
+      ambientLight.intensity = 0.52;
+      hemiLight.color.set('#FFE3D0');
+      hemiLight.groundColor.set('#9E78C9');
+      hemiLight.intensity = 1.05;
+      sunLight.color.set('#FFCA96');
+      sunLight.intensity = 1.45;
+      sunLight.position.set(-22, 18, 16);
+      fillLight.color.set('#D3B8FF');
+      fillLight.intensity = 0.68;
       cloudMat.color.set('#FFDCC9');
       cloudMat.emissive.set('#FF8B9C');
       cloudMat.emissiveIntensity = 0.22;
       starMat.opacity = 0.35;
       moon.visible = false;
-      lampLights.forEach((l) => (l.intensity = 2.6));
+      lampLights.forEach((l) => (l.intensity = 3.2));
     } else {
-      // Night: deep blue/violet sky, moon, stars, warm lampposts, characters & tiles stay bright and clear
-      skyUniforms.uTopColor.value.set('#141030');
-      skyUniforms.uMidColor.value.set('#2B1D5C');
-      skyUniforms.uHorizonColor.value.set('#4D328A');
-      scene.fog = new THREE.Fog('#2A1D56', 40, 108);
-      hemiLight.color.set('#8DA8FF');
-      hemiLight.groundColor.set('#463278');
-      hemiLight.intensity = 0.92;
-      sunLight.color.set('#B9D2FF');
-      sunLight.intensity = 0.85;
+      // Night: deep blue/violet starry sky & moon, while characters & tiles stay bright and crisp
+      skyUniforms.uTopColor.value.set('#18133A');
+      skyUniforms.uMidColor.value.set('#31226A');
+      skyUniforms.uHorizonColor.value.set('#5A3D9E');
+      scene.fog = new THREE.Fog('#302262', 46, 116);
+      ambientLight.color.set('#A8BDFF');
+      ambientLight.intensity = 0.54;
+      hemiLight.color.set('#C4D6FF');
+      hemiLight.groundColor.set('#735CB0');
+      hemiLight.intensity = 1.05;
+      sunLight.color.set('#E0ECFF');
+      sunLight.intensity = 1.12;
       sunLight.position.set(-16, 24, -14);
-      fillLight.color.set('#FFDFA8');
-      fillLight.intensity = 0.45;
-      cloudMat.color.set('#5E4E9C');
-      cloudMat.emissive.set('#2B1D5C');
-      cloudMat.emissiveIntensity = 0.2;
+      fillLight.color.set('#FFE7BA');
+      fillLight.intensity = 0.65;
+      cloudMat.color.set('#6D5CB0');
+      cloudMat.emissive.set('#34246E');
+      cloudMat.emissiveIntensity = 0.22;
       starMat.opacity = 0.92;
       moon.visible = true;
-      lampLights.forEach((l) => (l.intensity = 6.2));
+      lampLights.forEach((l) => (l.intensity = 7.5));
     }
   };
 

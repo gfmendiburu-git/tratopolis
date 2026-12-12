@@ -9,32 +9,58 @@ const VERTEX_SHADER = /* glsl */ `
   }
 `;
 
-const FRAGMENT_SHADER = /* glsl */ `
+export const COLOR_GRADING_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D tDiffuse;
+  uniform float uExposure;
   uniform float uSaturation;
   uniform float uContrast;
   varying vec2 vUv;
 
+  vec3 acesFilmic(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
+  vec3 linearToSRGB(vec3 lin) {
+    vec3 low = lin * 12.92;
+    vec3 high = 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(high, low, step(lin, vec3(0.0031308)));
+  }
+
   void main() {
     vec4 tex = texture2D(tDiffuse, vUv);
-    vec3 col = tex.rgb;
+    if (tex.a < 0.001) {
+      gl_FragColor = vec4(0.0);
+      return;
+    }
 
-    // Gentle highlight-preserving saturation (1.4)
+    // Un-premultiply if alpha canvas (character preview) to avoid dark fringes
+    vec3 lin = tex.a < 0.999 ? tex.rgb / max(tex.a, 0.001) : tex.rgb;
+
+    // 1. Exposure + soft ACES highlight roll-off in linear space
+    vec3 mapped = acesFilmic(lin * uExposure);
+
+    // 2. Proper linear -> sRGB encoding (WebGLRenderTarget stores raw linear values!)
+    vec3 col = linearToSRGB(mapped);
+
+    // 3. Moderate saturation (1.4) with highlight protection for whites & skin tones
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    // Protect bright whites & soft highlights from clipping
-    float satWeight = mix(uSaturation, 1.05, smoothstep(0.75, 0.98, luma));
+    float satWeight = mix(uSaturation, 1.08, smoothstep(0.76, 0.98, luma));
     col = mix(vec3(luma), col, satWeight);
 
-    // Moderate contrast (1.06) around mid-grey with smooth highlight roll-off
-    col = (col - 0.5) * uContrast + 0.5;
-    col = clamp(col, 0.0, 1.0);
+    // 4. Moderate contrast (1.06) around mid-grey
+    col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
 
     gl_FragColor = vec4(col, tex.a);
   }
 `;
 
 /**
- * Shared multisampled 3D color-grading pipeline (saturation 1.4, contrast 1.06)
+ * Shared multisampled 3D color-grading pipeline (exposure + ACES + linear->sRGB + saturation 1.4 + contrast 1.06)
  * used identically by both the match board renderer and the character preview renderer,
  * leaving HTML/CSS UI colors completely untouched.
  */
@@ -56,8 +82,8 @@ export class ColorGradedRenderer {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = COLOR_GRADING_3D.exposure;
+    // Tone mapping & linear->sRGB are performed cleanly in the unified post pass
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -65,7 +91,7 @@ export class ColorGradedRenderer {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       samples: isWebGL2 ? 4 : 0,
       type: THREE.UnsignedByteType,
-      colorSpace: THREE.SRGBColorSpace,
+      colorSpace: THREE.LinearSRGBColorSpace,
     });
 
     this.postScene = new THREE.Scene();
@@ -73,11 +99,12 @@ export class ColorGradedRenderer {
     this.postMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: this.target.texture },
+        uExposure: { value: COLOR_GRADING_3D.exposure },
         uSaturation: { value: COLOR_GRADING_3D.saturation },
         uContrast: { value: COLOR_GRADING_3D.contrast },
       },
       vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
+      fragmentShader: COLOR_GRADING_FRAGMENT_SHADER,
       depthTest: false,
       depthWrite: false,
       transparent: options?.alpha ?? false,

@@ -13,6 +13,11 @@ import {
   getOccupantOffset,
 } from '../src/scene/boardLayout';
 import {
+  buildCharacterMovementPlan,
+  sampleMovementPlan,
+} from '../src/scene/characterMotion';
+import { COLOR_GRADING_FRAGMENT_SHADER } from '../src/scene/colorGrading';
+import {
   buildDiceTrajectory,
   detectTopFace,
   getDiceVariantCount,
@@ -232,6 +237,66 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
       expect(fs.existsSync(path.join(diceDir, img.uri))).toBe(true);
     }
     expect(fs.existsSync(path.join(diceDir, 'dice_yellow.png'))).toBe(true);
+  });
+
+  it('builds exact run -> small border hop -> land past edge -> run cadence in jump mode and readable walk pace', () => {
+    const layout = buildBoardLayout();
+    const tileIndices = [9, 10, 11, 12]; // Includes corner tile 10
+    const startPos = layout[9].center.clone().setY(0.09);
+    const endPos = layout[12].center.clone().setY(0.09);
+
+    const jumpPlan = buildCharacterMovementPlan({
+      tileIndices,
+      layout,
+      startPos,
+      endPos,
+      style: 'jump',
+      directToJail: false,
+    });
+
+    // Exact alternating pattern: run -> jump -> run -> jump -> run -> jump -> run
+    expect(jumpPlan.segments.map((s) => s.kind)).toEqual([
+      'run',
+      'jump',
+      'run',
+      'jump',
+      'run',
+      'jump',
+      'run',
+    ]);
+    // Readable pacing (>= 0.75s per tile) so animations are clearly visible
+    expect(jumpPlan.totalDuration / 3).toBeGreaterThanOrEqual(0.75);
+
+    // First hop takes off before seam and lands past entry edge of corner tile 10
+    const firstHop = jumpPlan.segments[1];
+    expect(firstHop.hopHeight).toBeGreaterThan(0.3);
+    expect(firstHop.hopHeight).toBeLessThan(0.6);
+    expect(firstHop.start.distanceTo(layout[9].center.clone().setY(0.09))).toBeCloseTo(0.68, 2);
+    expect(firstHop.end.distanceTo(layout[10].center.clone().setY(0.09))).toBeCloseTo(0.68, 2);
+
+    // Mid-hop sample has positive hopY and jump animation; final sample lands at endPos
+    const midHopSample = sampleMovementPlan(jumpPlan, firstHop.startTime + firstHop.duration / 2);
+    expect(midHopSample.animState).toBe('jump');
+    expect(midHopSample.hopY).toBeCloseTo(firstHop.hopHeight, 2);
+
+    const finalSample = sampleMovementPlan(jumpPlan, jumpPlan.totalDuration);
+    expect(finalSample.position.distanceTo(endPos)).toBeLessThan(0.001);
+
+    // Walk mode pacing is also unhurried and clearly legible (>= 0.65s per tile)
+    const walkPlan = buildCharacterMovementPlan({
+      tileIndices,
+      layout,
+      startPos,
+      endPos,
+      style: 'walk',
+      directToJail: false,
+    });
+    expect(walkPlan.segments.every((s) => s.animState === 'walk')).toBe(true);
+    expect(walkPlan.totalDuration / 3).toBeGreaterThanOrEqual(0.65);
+
+    // Color grading fragment shader encodes linear FBO output back to sRGB after ACES tone mapping
+    expect(COLOR_GRADING_FRAGMENT_SHADER).toContain('acesFilmic');
+    expect(COLOR_GRADING_FRAGMENT_SHADER).toContain('linearToSRGB');
   });
 });
 

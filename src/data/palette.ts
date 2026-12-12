@@ -14,7 +14,7 @@ export const PALETTE = {
 export const COLOR_GRADING_3D = {
   saturation: 1.4,
   contrast: 1.06,
-  exposure: 1.04,
+  exposure: 1.18,
 } as const;
 
 export const REFERENCE_CANVAS = {
