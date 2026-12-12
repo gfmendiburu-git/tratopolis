@@ -17,6 +17,7 @@ import {
   getOccupantOffset,
   type TileTransform,
 } from './boardLayout';
+import { CameraDirector, type CameraTravelInput } from './cameraDirector';
 import {
   buildCharacterMovementPlan,
   sampleMovementPlan,
@@ -60,7 +61,11 @@ interface CharacterVisualEntry {
 interface ActiveMoveAnimation {
   playerId: string;
   plan: CharacterMovementPlan;
+  leadInRemaining: number;
   elapsed: number;
+  traveledDistance: number;
+  lastSamplePos: THREE.Vector3;
+  backward: boolean;
   onComplete?: () => void;
 }
 
@@ -196,13 +201,11 @@ export class BoardSceneController {
   private activeMove: ActiveMoveAnimation | null = null;
   private buildFocusTimer = 0;
   private buildFocusPos = new THREE.Vector3();
+  private buildFocusOutward = new THREE.Vector3(0, 0, 1);
   private overviewMode = false;
 
-  // Camera state (40 deg FOV per spec)
-  private camPos = new THREE.Vector3(0, 17, 22);
-  private camLook = new THREE.Vector3(0, 0.5, 2);
-  private camShake = new THREE.Vector3();
-  private camShakeVel = new THREE.Vector3();
+  // Cinematic track-aligned camera director (40 deg FOV per spec)
+  private cameraDirector = new CameraDirector();
   private activePlayerId: string | null = null;
   private visualVariantCounter = 0;
 
@@ -489,6 +492,7 @@ export class BoardSceneController {
 
     if (builtUp) {
       this.buildFocusPos.copy(tf.center);
+      this.buildFocusOutward.copy(tf.outwardNormal);
       this.buildFocusTimer = 1.15;
     }
 
@@ -573,10 +577,16 @@ export class BoardSceneController {
       return;
     }
 
+    // Dismiss dice cleanly at the exact moment character move sequence starts (zero stray camera gap!)
+    const cameFromDice = this.activeDice !== null;
+    this.activeDice = null;
+    this.diceGroup.visible = false;
+
+    const startPos = entry.container.position.clone().setY(0.09);
     const plan = buildCharacterMovementPlan({
       tileIndices,
       layout: this.layout,
-      startPos: entry.container.position.clone().setY(0.09),
+      startPos,
       endPos: entry.targetPos.clone().setY(0.09),
       style: req.style,
       directToJail: req.directToJail,
@@ -585,7 +595,11 @@ export class BoardSceneController {
     this.activeMove = {
       playerId: req.playerId,
       plan,
+      leadInRemaining: cameFromDice ? 0.22 : 0,
       elapsed: 0,
+      traveledDistance: 0,
+      lastSamplePos: startPos.clone(),
+      backward: req.backward,
       onComplete: req.onComplete,
     };
   }
@@ -633,12 +647,7 @@ export class BoardSceneController {
     updateShadow(this.die2Shadow, p2);
   }
 
-  private updateMove(dt: number): {
-    pos: THREE.Vector3;
-    dir: THREE.Vector3;
-    progress: number;
-    curvature: number;
-  } | null {
+  private updateMove(dt: number): CameraTravelInput | null {
     const mv = this.activeMove;
     if (!mv) return null;
     const entry = this.characters.get(mv.playerId);
@@ -647,8 +656,30 @@ export class BoardSceneController {
       return null;
     }
 
+    if (mv.leadInRemaining > 0) {
+      mv.leadInRemaining = Math.max(0, mv.leadInRemaining - dt);
+      const startSample = sampleMovementPlan(mv.plan, 0);
+      const targetYaw = Math.atan2(startSample.direction.x, startSample.direction.z);
+      let diff = targetYaw - entry.currentYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      entry.currentYaw += diff * Math.min(1, dt * 12);
+      entry.container.rotation.y = entry.currentYaw;
+      return {
+        position: startSample.position,
+        direction: startSample.direction,
+        progress: 0,
+        traveledDistance: 0,
+        curvature: 0,
+        backward: mv.backward,
+      };
+    }
+
     mv.elapsed += dt;
     const sample = sampleMovementPlan(mv.plan, mv.elapsed);
+    mv.traveledDistance += sample.position.distanceTo(mv.lastSamplePos);
+    mv.lastSamplePos.copy(sample.position);
+
     entry.instance.setAnimationState(sample.animState);
     entry.container.position.set(sample.position.x, 0.09 + sample.hopY, sample.position.z);
     entry.container.scale.set(sample.scaleXZ, sample.scaleY, sample.scaleXZ);
@@ -673,105 +704,51 @@ export class BoardSceneController {
     }
 
     return {
-      pos: sample.position,
-      dir: sample.direction,
+      position: sample.position,
+      direction: sample.direction,
       progress: sample.progress,
+      traveledDistance: mv.traveledDistance,
       curvature: sample.curvature,
+      backward: mv.backward,
     };
   }
 
-  private updateCamera(
-    dt: number,
-    moveInfo: { pos: THREE.Vector3; dir: THREE.Vector3; progress: number; curvature: number } | null,
-  ): void {
-    const desiredPos = new THREE.Vector3();
-    const desiredLook = new THREE.Vector3();
-    let desiredRoll = 0;
-    let lerpSpeed = 4.2;
+  private updateCamera(dt: number, travel: CameraTravelInput | null): void {
+    const activeChar = this.activePlayerId ? this.characters.get(this.activePlayerId) : null;
+    // IMPORTANT: track the character's ACTUAL rendered position (never future targetPos!)
+    const restPos = activeChar
+      ? activeChar.container.position.clone().setY(0.09)
+      : new THREE.Vector3(10, 0.09, 10);
+    const restTile = activeChar ? this.layout[activeChar.currentTile] : this.layout[0];
 
-    if (this.overviewMode) {
-      desiredPos.set(0, 29.5, 21.5);
-      desiredLook.set(0, 0, 1.0);
-      lerpSpeed = 4.5;
-    } else if (this.activeDice) {
-      const p1 = this.die1Mesh.position;
-      const p2 = this.die2Mesh.position;
-      const mid = p1.clone().add(p2).multiplyScalar(0.5);
-      const spread = p1.distanceTo(p2);
-      const t = this.activeDice.elapsed;
-      // Slightly wider framing on launch, smooth gentle close-in after initial bounces
-      const zoomFactor = THREE.MathUtils.smoothstep(t, 0.25, 1.1);
-      const baseDist = THREE.MathUtils.lerp(11.6, 8.6, zoomFactor) + Math.min(2.6, spread * 0.45);
-      const height = THREE.MathUtils.lerp(11.0, 8.4, zoomFactor) + Math.min(1.6, spread * 0.25);
-
-      desiredLook.set(mid.x * 0.72, 0.45, mid.z * 0.72);
-      desiredPos.set(mid.x * 0.42, height, mid.z * 0.42 + baseDist);
-      lerpSpeed = 5.4;
-    } else if (moveInfo) {
-      // Dynamic close follow (~23% closer than moderate resting follow), low/oblique toy perspective
-      const travelPos = moveInfo.pos;
-      const travelDir = moveInfo.dir;
-      // Fade look-ahead smoothly to 0 as character arrives so NO residual look-ahead pops back on stop
-      const arrivalFade = 1 - THREE.MathUtils.smoothstep(moveInfo.progress, 0.75, 1.0);
-      const lookAhead = 1.65 * arrivalFade;
-
-      const radial = travelPos.clone();
-      radial.y = 0;
-      if (radial.lengthSq() < 0.01) radial.set(0, 0, 1);
-      radial.normalize();
-
-      const camBack = radial.clone().multiplyScalar(5.8).addScaledVector(travelDir, -2.9);
-      const verticalBob = Math.sin(this.elapsedSec * 7.5) * 0.08 * arrivalFade;
-      desiredPos.set(
-        travelPos.x + camBack.x,
-        6.15 + verticalBob,
-        travelPos.z + camBack.z,
-      );
-      desiredLook.set(
-        travelPos.x + travelDir.x * lookAhead,
-        0.85,
-        travelPos.z + travelDir.z * lookAhead,
-      );
-      desiredRoll = THREE.MathUtils.clamp(moveInfo.curvature * 0.045 * arrivalFade, -0.04, 0.04);
-      lerpSpeed = 6.2;
-    } else if (this.buildFocusTimer > 0) {
+    let buildFocus: { position: THREE.Vector3; outward: THREE.Vector3 } | null = null;
+    if (this.buildFocusTimer > 0) {
       this.buildFocusTimer = Math.max(0, this.buildFocusTimer - dt);
-      const radial = this.buildFocusPos.clone();
-      radial.y = 0;
-      radial.normalize();
-      desiredLook.copy(this.buildFocusPos).setY(0.55);
-      desiredPos.copy(this.buildFocusPos).addScaledVector(radial, 6.4).setY(6.0);
-      lerpSpeed = 4.6;
-    } else {
-      // Resting oblique perspective focused softly on active player's tile (no look-ahead, subtle float)
-      const activeChar = this.activePlayerId ? this.characters.get(this.activePlayerId) : null;
-      const focusPos = activeChar ? activeChar.targetPos : new THREE.Vector3(10, 0, 10);
-      const radial = new THREE.Vector3(focusPos.x, 0, focusPos.z);
-      if (radial.lengthSq() < 0.01) radial.set(0, 0, 1);
-      radial.normalize();
-
-      const idleFloatY = Math.sin(this.elapsedSec * 1.1) * 0.08;
-      desiredLook.set(focusPos.x * 0.82, 0.55, focusPos.z * 0.82);
-      desiredPos.set(
-        focusPos.x + radial.x * 7.8 + 1.8,
-        8.6 + idleFloatY,
-        focusPos.z + radial.z * 7.8 + 2.4,
-      );
-      lerpSpeed = 2.6; // Gentle progressive zoom-out after stopping
+      buildFocus = { position: this.buildFocusPos, outward: this.buildFocusOutward };
     }
 
-    const alpha = 1 - Math.exp(-lerpSpeed * dt);
-    this.camPos.lerp(desiredPos, alpha);
-    this.camLook.lerp(desiredLook, alpha);
+    const frame = this.cameraDirector.update({
+      dt,
+      elapsedSec: this.elapsedSec,
+      overviewMode: this.overviewMode,
+      dice: this.activeDice
+        ? {
+            die1Pos: this.die1Mesh.position,
+            die2Pos: this.die2Mesh.position,
+            elapsed: this.activeDice.elapsed,
+          }
+        : null,
+      travel,
+      buildFocus,
+      rest: {
+        characterPos: restPos,
+        tileForward: restTile.forwardTangent,
+      },
+    });
 
-    // Damped spring camera micro-shake for dice impacts
-    this.camShakeVel.addScaledVector(this.camShake, -140 * dt);
-    this.camShakeVel.multiplyScalar(Math.exp(-16 * dt));
-    this.camShake.addScaledVector(this.camShakeVel, dt);
-
-    this.camera.position.copy(this.camPos).add(this.camShake);
-    this.camera.lookAt(this.camLook);
-    this.camera.rotateZ(desiredRoll);
+    this.camera.position.copy(frame.position);
+    this.camera.lookAt(frame.lookAt);
+    this.camera.rotateZ(frame.roll);
   }
 
   private loop = (nowMs: number): void => {
@@ -792,8 +769,7 @@ export class BoardSceneController {
           this.activeDice!.triggeredImpacts.add(idx);
           if (imp.strength > 0.25) {
             this.spawnImpactRing(imp.position, imp.strength);
-            this.camShakeVel.y -= imp.strength * 2.1;
-            this.camShakeVel.x += (idx % 2 === 0 ? 1 : -1) * imp.strength * 0.8;
+            this.cameraDirector.addImpactImpulse(imp.strength, idx % 2 === 0 ? 1 : -1);
           }
         }
       });
@@ -804,7 +780,8 @@ export class BoardSceneController {
           this.activeDice.settledCalled = true;
           this.activeDice.onSettled?.();
         }
-        if (this.activeDice.holdElapsed >= 0.72) {
+        // Hold dice slightly past MatchScreen's 760ms toast so handoff into playCharacterMove has zero gap
+        if (this.activeDice.holdElapsed >= 1.15) {
           this.activeDice = null;
           this.diceGroup.visible = false;
         }

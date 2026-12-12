@@ -12,6 +12,7 @@ import {
   getBuildingSlotTransform,
   getOccupantOffset,
 } from '../src/scene/boardLayout';
+import { CameraDirector } from '../src/scene/cameraDirector';
 import {
   buildCharacterMovementPlan,
   sampleMovementPlan,
@@ -314,6 +315,110 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
     // Color grading fragment shader encodes linear FBO output back to sRGB after ACES tone mapping
     expect(COLOR_GRADING_FRAGMENT_SHADER).toContain('acesFilmic');
     expect(COLOR_GRADING_FRAGMENT_SHADER).toContain('linearToSRGB');
+  });
+
+  it('keeps follow camera strictly behind hero and centered in 20:9 portrait viewport across full straight and corner travel', () => {
+    const layout = buildBoardLayout();
+    const director = new CameraDirector();
+    // Travel across entire second half of bottom side + around corner 10 onto left side (tiles 2..12)
+    const tileIndices = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    const startPos = layout[2].center.clone().setY(0.09);
+    const endPos = layout[12].center.clone().setY(0.09);
+
+    director.snapToRest({
+      characterPos: startPos,
+      tileForward: layout[2].forwardTangent,
+    });
+
+    const plan = buildCharacterMovementPlan({
+      tileIndices,
+      layout,
+      startPos,
+      endPos,
+      style: 'jump',
+      directToJail: false,
+    });
+
+    const cam = new THREE.PerspectiveCamera(40, 393 / 873, 0.5, 220);
+    const dt = 1 / 60;
+    let traveled = 0;
+    let prevPos = startPos.clone();
+    let maxAbsNdcX = 0;
+    let maxAbsNdcY = 0;
+    let maxForwardDot = -Infinity;
+
+    for (let t = 0; t <= plan.totalDuration; t += dt) {
+      const sample = sampleMovementPlan(plan, t);
+      traveled += sample.position.distanceTo(prevPos);
+      prevPos.copy(sample.position);
+
+      const frame = director.update({
+        dt,
+        elapsedSec: t,
+        overviewMode: false,
+        dice: null,
+        travel: {
+          position: sample.position,
+          direction: sample.direction,
+          progress: sample.progress,
+          traveledDistance: traveled,
+          curvature: sample.curvature,
+          backward: false,
+        },
+        buildFocus: null,
+        rest: { characterPos: sample.position, tileForward: sample.direction },
+      });
+
+      cam.position.copy(frame.position);
+      cam.lookAt(frame.lookAt);
+      cam.rotateZ(frame.roll);
+      cam.updateMatrixWorld(true);
+
+      // Camera must stay strictly behind the character along forward travel direction
+      const rel = frame.position.clone().sub(sample.position).setY(0);
+      const forwardDot = rel.dot(sample.direction);
+      if (sample.curvature === 0) {
+        maxForwardDot = Math.max(maxForwardDot, forwardDot);
+      }
+
+      // Project hero torso to 20:9 portrait screen NDC
+      const torso = new THREE.Vector3(sample.position.x, 0.72 + sample.hopY, sample.position.z);
+      torso.project(cam);
+      maxAbsNdcX = Math.max(maxAbsNdcX, Math.abs(torso.x));
+      maxAbsNdcY = Math.max(maxAbsNdcY, Math.abs(torso.y));
+    }
+
+    // Strictly behind character on every straight-side frame (NEVER overtakes!)
+    expect(maxForwardDot).toBeLessThan(-2.5);
+    // Hero stays cleanly framed near portrait center on every frame (zero edge clipping)
+    expect(maxAbsNdcX).toBeLessThan(0.36);
+    expect(maxAbsNdcY).toBeLessThan(0.36);
+
+    // Arrival into rest smoothly pulls back and centers directly on destination hero
+    let restFrame = director.update({
+      dt,
+      elapsedSec: plan.totalDuration + dt,
+      overviewMode: false,
+      dice: null,
+      travel: null,
+      buildFocus: null,
+      rest: { characterPos: endPos, tileForward: layout[12].forwardTangent },
+    });
+    const distAtArrival = restFrame.position.distanceTo(endPos);
+    for (let i = 0; i < 120; i++) {
+      restFrame = director.update({
+        dt,
+        elapsedSec: plan.totalDuration + (i + 2) * dt,
+        overviewMode: false,
+        dice: null,
+        travel: null,
+        buildFocus: null,
+        rest: { characterPos: endPos, tileForward: layout[12].forwardTangent },
+      });
+    }
+    const distAtRest = restFrame.position.distanceTo(endPos);
+    expect(distAtRest).toBeGreaterThan(distAtArrival + 1.2);
+    expect(restFrame.lookAt.distanceTo(new THREE.Vector3(endPos.x, 0.65, endPos.z))).toBeLessThan(0.05);
   });
 });
 
