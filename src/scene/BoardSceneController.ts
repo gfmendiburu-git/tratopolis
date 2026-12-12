@@ -246,6 +246,22 @@ export class BoardSceneController {
     this.diceGroup.visible = false;
     this.scene.add(this.diceGroup);
 
+    // Upgrade both dice to the real KayKit beveled cube_yellow.gltf model
+    void Promise.all([
+      resourceManager.createDieInstance('gold', 1.05),
+      resourceManager.createDieInstance('ivory', 1.05),
+    ]).then(([goldDie, ivoryDie]) => {
+      if (this.disposed) return;
+      goldDie.position.copy(this.die1Mesh.position);
+      goldDie.quaternion.copy(this.die1Mesh.quaternion);
+      ivoryDie.position.copy(this.die2Mesh.position);
+      ivoryDie.quaternion.copy(this.die2Mesh.quaternion);
+      this.diceGroup.remove(this.die1Mesh, this.die2Mesh);
+      this.die1Mesh = goldDie;
+      this.die2Mesh = ivoryDie;
+      this.diceGroup.add(this.die1Mesh, this.die2Mesh);
+    });
+
     this.resize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
     this.lastFrameMs = performance.now();
     this.loop(this.lastFrameMs);

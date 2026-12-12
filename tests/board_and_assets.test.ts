@@ -215,5 +215,23 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
       expect(size.y).toBeCloseTo(1.1, 2);
     }
   });
+
+  it('includes cube_yellow.gltf dice model with valid relative bin and texture files', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const catalog = getAssetsCatalog();
+    expect(catalog.models.dice_gold?.model_path).toBe('dice/cube_yellow.gltf');
+    expect(catalog.models.dice_ivory?.model_path).toBe('dice/cube_yellow.gltf');
+
+    const diceDir = path.resolve(process.cwd(), 'public/assets/custom/dice');
+    const gltfJson = JSON.parse(fs.readFileSync(path.join(diceDir, 'cube_yellow.gltf'), 'utf8'));
+    for (const buf of gltfJson.buffers ?? []) {
+      expect(fs.existsSync(path.join(diceDir, buf.uri))).toBe(true);
+    }
+    for (const img of gltfJson.images ?? []) {
+      expect(fs.existsSync(path.join(diceDir, img.uri))).toBe(true);
+    }
+    expect(fs.existsSync(path.join(diceDir, 'dice_yellow.png'))).toBe(true);
+  });
 });
 

@@ -4,10 +4,13 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { getAssetsCatalog } from '../data';
 import type { AssetsCatalogData, CharacterCatalogEntry, ModelCatalogEntry } from '../data/types';
 import {
+  attachDiePips,
   createPlaceholderCharacter,
   createPlaceholderHotel,
   createPlaceholderHouse,
   createPlaceholderProp,
+  createToyDieMesh,
+  toyMaterial,
   type AnimationClipState,
   type ProceduralCharacterRig,
 } from './placeholders';
@@ -461,6 +464,56 @@ class AssetResourceManager {
     if (modelId === 'building_house') return createPlaceholderHouse(accentColor);
     if (modelId === 'building_hotel') return createPlaceholderHotel();
     return createPlaceholderProp(entry?.placeholder ?? modelId);
+  }
+
+  /**
+   * Loads the configured beveled die glTF/GLB (`dice_gold` / `dice_ivory`), centers its geometry
+   * strictly around (0, 0, 0) for rigid-body rotation, scales to exact `size`, preserves KayKit's
+   * golden palette texture on the gold die and satin ivory on the ivory die, and mounts opposite-7 pips.
+   */
+  async createDieInstance(variant: 'gold' | 'ivory', size = 1.05): Promise<THREE.Group> {
+    const modelId = variant === 'gold' ? 'dice_gold' : 'dice_ivory';
+    const entry = this.catalog.models[modelId];
+    if (entry?.model_path) {
+      const loaded = await this.loadGltfSafe(entry.model_path);
+      if (loaded) {
+        const cloned = loaded.scene.clone(true);
+        sanitizeToyMaterials(cloned);
+
+        if (variant === 'ivory') {
+          const ivoryMat = toyMaterial('#FFF7E6', { roughness: 0.44, metalness: 0.04 });
+          cloned.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (mesh.isMesh) {
+              mesh.material = ivoryMat;
+            }
+          });
+        }
+
+        // Center cube strictly at (0, 0, 0) and scale uniformly to exact `size`
+        cloned.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(cloned);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.0001);
+        const scale = size / maxDim;
+        cloned.scale.multiplyScalar(scale);
+        cloned.updateMatrixWorld(true);
+
+        const scaledBox = new THREE.Box3().setFromObject(cloned);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+        cloned.position.sub(center);
+
+        const wrapper = new THREE.Group();
+        wrapper.name = `die_${variant}_gltf`;
+        wrapper.add(cloned);
+        attachDiePips(wrapper, variant, size);
+        return wrapper;
+      }
+    }
+
+    return createToyDieMesh(variant, size);
   }
 }
 

@@ -519,62 +519,22 @@ export function createPlaceholderProp(kind: string): THREE.Group {
 }
 
 /**
- * Beveled toy 3D die where opposite faces ALWAYS sum to 7:
- * +Y = 1, -Y = 6
- * +X = 2, -X = 5
- * +Z = 3, -Z = 4
+ * Attaches crisp 3D pips on all 6 faces of a centered cube of given `size` where
+ * opposite faces ALWAYS sum to 7:
+ * +Y = 1, -Y = 6 | +X = 2, -X = 5 | +Z = 3, -Z = 4
  */
-export function createToyDieMesh(variant: 'gold' | 'ivory', size = 1.05): THREE.Group {
-  const group = new THREE.Group();
+export function attachDiePips(
+  group: THREE.Group,
+  variant: 'gold' | 'ivory',
+  size = 1.05,
+): void {
   const half = size / 2;
-  const bevel = size * 0.16;
-  const inner = half - bevel;
-
-  const bodyMat =
-    variant === 'gold'
-      ? toyMaterial('#FFD34E', { roughness: 0.38, metalness: 0.12 })
-      : toyMaterial('#FFF7E6', { roughness: 0.42, metalness: 0.04 });
-  const pipMat =
-    variant === 'gold'
-      ? toyMaterial('#302452', { roughness: 0.32 })
-      : toyMaterial('#302452', { roughness: 0.32 });
+  const pipMat = toyMaterial('#302452', { roughness: 0.32 });
   const redPipMat = toyMaterial('#FF4B78', { roughness: 0.35 });
 
-  // Rounded cube constructed cleanly from 3 orthogonal slabs + 12 edge cylinders + 8 corner spheres
-  const slabA = new THREE.Mesh(new THREE.BoxGeometry(size, inner * 2, inner * 2), bodyMat);
-  const slabB = new THREE.Mesh(new THREE.BoxGeometry(inner * 2, size, inner * 2), bodyMat);
-  const slabC = new THREE.Mesh(new THREE.BoxGeometry(inner * 2, inner * 2, size), bodyMat);
-  group.add(slabA, slabB, slabC);
-
-  const cornerGeo = new THREE.SphereGeometry(bevel, 10, 8);
-  const edgeGeo = new THREE.CylinderGeometry(bevel, bevel, inner * 2, 10);
-
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const c = new THREE.Mesh(cornerGeo, bodyMat);
-        c.position.set(sx * inner, sy * inner, sz * inner);
-        group.add(c);
-      }
-      const ez = new THREE.Mesh(edgeGeo, bodyMat);
-      ez.rotation.x = Math.PI / 2;
-      ez.position.set(sx * inner, sy * inner, 0);
-      group.add(ez);
-
-      const ey = new THREE.Mesh(edgeGeo, bodyMat);
-      ey.position.set(sx * inner, 0, sy * inner);
-      group.add(ey);
-
-      const ex = new THREE.Mesh(edgeGeo, bodyMat);
-      ex.rotation.z = Math.PI / 2;
-      ex.position.set(0, sx * inner, sy * inner);
-      group.add(ex);
-    }
-  }
-
   const pipOffset = size * 0.23;
-  const pipRadius = size * 0.095;
-  const pipGeo = new THREE.CylinderGeometry(pipRadius, pipRadius, 0.03, 12);
+  const pipRadius = size * 0.092;
+  const pipGeo = new THREE.CylinderGeometry(pipRadius, pipRadius, 0.026, 14);
 
   const patterns: Record<number, Array<[number, number]>> = {
     1: [[0, 0]],
@@ -624,7 +584,7 @@ export function createToyDieMesh(variant: 'gold' | 'ivory', size = 1.05): THREE.
       pip.quaternion.copy(quat);
       const pos = normal
         .clone()
-        .multiplyScalar(half + 0.004)
+        .multiplyScalar(half + 0.005)
         .addScaledVector(uAxis, u * pipOffset)
         .addScaledVector(vAxis, v * pipOffset);
       pip.position.copy(pos);
@@ -640,5 +600,55 @@ export function createToyDieMesh(variant: 'gold' | 'ivory', size = 1.05): THREE.
   placeFacePips(4, new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
 
   enableShadows(group);
+}
+
+/**
+ * Beveled toy 3D die where opposite faces ALWAYS sum to 7:
+ * +Y = 1, -Y = 6 | +X = 2, -X = 5 | +Z = 3, -Z = 4
+ */
+export function createToyDieMesh(variant: 'gold' | 'ivory', size = 1.05): THREE.Group {
+  const group = new THREE.Group();
+  const half = size / 2;
+  const bevel = size * 0.16;
+  const inner = half - bevel;
+
+  const bodyMat =
+    variant === 'gold'
+      ? toyMaterial('#FFD34E', { roughness: 0.38, metalness: 0.12 })
+      : toyMaterial('#FFF7E6', { roughness: 0.42, metalness: 0.04 });
+
+  // Rounded cube constructed cleanly from 3 orthogonal slabs + 12 edge cylinders + 8 corner spheres
+  const slabA = new THREE.Mesh(new THREE.BoxGeometry(size, inner * 2, inner * 2), bodyMat);
+  const slabB = new THREE.Mesh(new THREE.BoxGeometry(inner * 2, size, inner * 2), bodyMat);
+  const slabC = new THREE.Mesh(new THREE.BoxGeometry(inner * 2, inner * 2, size), bodyMat);
+  group.add(slabA, slabB, slabC);
+
+  const cornerGeo = new THREE.SphereGeometry(bevel, 10, 8);
+  const edgeGeo = new THREE.CylinderGeometry(bevel, bevel, inner * 2, 10);
+
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const c = new THREE.Mesh(cornerGeo, bodyMat);
+        c.position.set(sx * inner, sy * inner, sz * inner);
+        group.add(c);
+      }
+      const ez = new THREE.Mesh(edgeGeo, bodyMat);
+      ez.rotation.x = Math.PI / 2;
+      ez.position.set(sx * inner, sy * inner, 0);
+      group.add(ez);
+
+      const ey = new THREE.Mesh(edgeGeo, bodyMat);
+      ey.position.set(sx * inner, 0, sy * inner);
+      group.add(ey);
+
+      const ex = new THREE.Mesh(edgeGeo, bodyMat);
+      ex.rotation.z = Math.PI / 2;
+      ex.position.set(0, sx * inner, sy * inner);
+      group.add(ex);
+    }
+  }
+
+  attachDiePips(group, variant, size);
   return group;
 }

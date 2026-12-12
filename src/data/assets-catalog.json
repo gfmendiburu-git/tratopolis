@@ -1,5 +1,5 @@
 {
-  "catalog_version": "1.2.0-kaykit-51",
+  "catalog_version": "1.2.1-kaykit-dice",
   "asset_base_url": "./assets/custom/",
   "shared_animation_bundles": [
     "animations/Rig_Medium_General.glb",
@@ -779,6 +779,24 @@
     }
   ],
   "models": {
+    "dice_gold": {
+      "id": "dice_gold",
+      "model_path": "dice/cube_yellow.gltf",
+      "max_width": 1.05,
+      "max_depth": 1.05,
+      "max_height": 1.05,
+      "rotation_y_deg": 0,
+      "placeholder": "dice_gold"
+    },
+    "dice_ivory": {
+      "id": "dice_ivory",
+      "model_path": "dice/cube_yellow.gltf",
+      "max_width": 1.05,
+      "max_depth": 1.05,
+      "max_height": 1.05,
+      "rotation_y_deg": 0,
+      "placeholder": "dice_ivory"
+    },
     "building_house": {
       "id": "building_house",
       "model_path": "buildings/house.glb",
