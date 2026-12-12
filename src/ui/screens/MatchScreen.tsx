@@ -1,0 +1,582 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getCityData } from '../../data';
+import { resourceManager } from '../../assets';
+import {
+  getExpectedActorIds,
+  type GameCommand,
+  type GameEvent,
+  type GameState,
+} from '../../engine';
+import { BoardSceneController } from '../../scene';
+import { ActionCardSheet } from '../components/ActionCardSheet';
+import { AuctionModal } from '../components/AuctionModal';
+import { DiceIcon, OverviewMapIcon } from '../components/Emblems';
+import { ManagementPanel } from '../components/ManagementPanel';
+import { RouletteModal } from '../components/RouletteModal';
+import { TradeComposerModal, TradeOfferReviewModal } from '../components/TradeModal';
+
+interface Props {
+  state: GameState;
+  lastEvents: GameEvent[];
+  mode: 'offline' | 'lan_host' | 'lan_client';
+  localPlayerId: string;
+  connectionStatus: 'idle' | 'connecting' | 'connected' | 'disconnected';
+  errorMessage: string | null;
+  onDispatch: (cmd: GameCommand) => void;
+  onLeave: () => void;
+}
+
+interface FloatingCashItem {
+  id: number;
+  amount: number;
+  label: string;
+}
+
+function formatRemainingTime(limitMinutes: number, elapsedSeconds: number): string {
+  const totalSec = Math.max(0, limitMinutes * 60 - Math.floor(elapsedSeconds));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export const MatchScreen: React.FC<Props> = ({
+  state,
+  lastEvents,
+  mode,
+  localPlayerId,
+  connectionStatus,
+  errorMessage,
+  onDispatch,
+  onLeave,
+}) => {
+  const city = useMemo(() => getCityData(state.cityId), [state.cityId]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controllerRef = useRef<BoardSceneController | null>(null);
+
+  const [overview, setOverview] = useState(false);
+  const [mgmtOpen, setMgmtOpen] = useState(false);
+  const [tradeFromPlayerId, setTradeFromPlayerId] = useState<string | null>(null);
+  const [animating, setAnimating] = useState(false);
+  const [diceToast, setDiceToast] = useState<{ d1: number; d2: number; sum: number; isDouble: boolean } | null>(null);
+  const [floatingCash, setFloatingCash] = useState<FloatingCashItem[]>([]);
+
+  const lastRollIdRef = useRef<number>(state.lastDice?.rollId ?? 0);
+  const lastProcessedEventIdRef = useRef<number>(0);
+
+  // Mount Three.js BoardSceneController once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctrl = new BoardSceneController(canvas, state.cityId, state.settings.atmosphere);
+    controllerRef.current = ctrl;
+    ctrl.syncGameState(state);
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        ctrl.resize(entry.contentRect.width, entry.contentRect.height);
+      }
+    });
+    observer.observe(canvas);
+
+    return () => {
+      observer.disconnect();
+      ctrl.dispose();
+      controllerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Authoritative 1-second timer tick on host / offline when timeLimitMinutes > 0
+  useEffect(() => {
+    if (
+      state.settings.timeLimitMinutes <= 0 ||
+      state.phase === 'order_roll' ||
+      state.phase === 'game_over' ||
+      (mode !== 'offline' && mode !== 'lan_host')
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      onDispatch({ type: 'tick_time', actorId: localPlayerId, deltaSeconds: 1 });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [state.settings.timeLimitMinutes, state.phase, mode, localPlayerId, onDispatch]);
+
+  // Orchestrate 3D dice -> 3D character travel -> floating cash presentation
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+
+    const freshEvents = lastEvents.filter((ev) => ev.id > lastProcessedEventIdRef.current);
+    if (freshEvents.length > 0) {
+      lastProcessedEventIdRef.current = freshEvents[freshEvents.length - 1].id;
+    }
+
+    // Floating cash deltas (presentation-only)
+    const cashEvents = freshEvents.filter((e) => e.type === 'cash_delta' && typeof e.amount === 'number');
+    if (cashEvents.length > 0) {
+      const additions: FloatingCashItem[] = cashEvents.map((e) => ({
+        id: e.id,
+        amount: e.amount!,
+        label: e.amount! > 0 ? `+${e.amount} €` : `${e.amount} €`,
+      }));
+      setFloatingCash((prev) => [...prev, ...additions]);
+      window.setTimeout(() => {
+        const ids = new Set(additions.map((a) => a.id));
+        setFloatingCash((prev) => prev.filter((item) => !ids.has(item.id)));
+      }, 1500);
+    }
+
+    const moveEvent = freshEvents.find(
+      (e) =>
+        (e.type === 'player_moved' || e.type === 'sent_to_jail') &&
+        e.actorId !== undefined &&
+        e.fromTile !== undefined &&
+        e.toTile !== undefined,
+    );
+
+    const newRoll = state.lastDice && state.lastDice.rollId !== lastRollIdRef.current ? state.lastDice : null;
+
+    if (newRoll) {
+      lastRollIdRef.current = newRoll.rollId;
+      setAnimating(true);
+      ctrl.syncGameState(state, moveEvent?.actorId);
+
+      ctrl.playDiceRoll({
+        d1: newRoll.d1,
+        d2: newRoll.d2,
+        isDouble: newRoll.isDouble,
+        onSettled: () => {
+          setDiceToast({
+            d1: newRoll.d1,
+            d2: newRoll.d2,
+            sum: newRoll.sum,
+            isDouble: newRoll.isDouble,
+          });
+          window.setTimeout(() => {
+            setDiceToast(null);
+            if (moveEvent && moveEvent.actorId && moveEvent.fromTile !== undefined && moveEvent.toTile !== undefined) {
+              ctrl.playCharacterMove({
+                playerId: moveEvent.actorId,
+                fromTile: moveEvent.fromTile,
+                toTile: moveEvent.toTile,
+                backward: Boolean(moveEvent.backward),
+                directToJail: Boolean(moveEvent.directToJail),
+                style: state.settings.movementStyle,
+                onComplete: () => {
+                  ctrl.syncGameState(state);
+                  setAnimating(false);
+                },
+              });
+            } else {
+              ctrl.syncGameState(state);
+              setAnimating(false);
+            }
+          }, 760);
+        },
+      });
+      return;
+    }
+
+    if (moveEvent && moveEvent.actorId && moveEvent.fromTile !== undefined && moveEvent.toTile !== undefined) {
+      setAnimating(true);
+      ctrl.syncGameState(state, moveEvent.actorId);
+      ctrl.playCharacterMove({
+        playerId: moveEvent.actorId,
+        fromTile: moveEvent.fromTile,
+        toTile: moveEvent.toTile,
+        backward: Boolean(moveEvent.backward),
+        directToJail: Boolean(moveEvent.directToJail),
+        style: state.settings.movementStyle,
+        onComplete: () => {
+          ctrl.syncGameState(state);
+          setAnimating(false);
+        },
+      });
+      return;
+    }
+
+    ctrl.syncGameState(state);
+  }, [state, lastEvents]);
+
+  const toggleOverview = () => {
+    setOverview((prev) => {
+      const next = !prev;
+      controllerRef.current?.setOverviewMode(next);
+      return next;
+    });
+  };
+
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  const expectedActors = getExpectedActorIds(state);
+  const activeActorId =
+    mode === 'offline'
+      ? expectedActors[0] ?? currentPlayer.id
+      : expectedActors.includes(localPlayerId)
+        ? localPlayerId
+        : null;
+  const canLocalAct = !animating && activeActorId !== null && connectionStatus !== 'disconnected';
+
+  const handleRouletteFinished = useCallback(() => {
+    if (state.phase === 'card_roulette' && state.pendingCard) {
+      const actorId = mode === 'offline' ? state.pendingCard.playerId : localPlayerId;
+      if (actorId === state.pendingCard.playerId) {
+        onDispatch({ type: 'card_roulette_done', actorId });
+      }
+    }
+  }, [state.phase, state.pendingCard, mode, localPlayerId, onDispatch]);
+
+  const activeChar = resourceManager.getCharacterById(currentPlayer.characterId);
+  const showModalOverlay =
+    !animating &&
+    (state.phase === 'buy_decision' ||
+      state.phase === 'tax_choice' ||
+      state.phase === 'card_roulette' ||
+      state.phase === 'card_reveal' ||
+      state.phase === 'auction' ||
+      state.phase === 'mortgage_transfer' ||
+      state.phase === 'trade_offer' ||
+      state.phase === 'game_over');
+
+  const hideBottomControls = animating || showModalOverlay || mgmtOpen || tradeFromPlayerId !== null;
+
+  // Brief contextual hint (never repeating full card prose)
+  const hintText = useMemo(() => {
+    if (animating) return '';
+    if (state.phase === 'order_roll' && state.orderRoll) {
+      const nextId = expectedActors[0];
+      const nextPlayer = state.players.find((p) => p.id === nextId);
+      return `Sorteo de salida (Ronda ${state.orderRoll.round}): tira ${nextPlayer?.name ?? ''}`;
+    }
+    if (state.phase === 'debt' && state.debt) {
+      const debtor = state.players.find((p) => p.id === state.debt!.debtorId);
+      return `Deuda pendiente de ${debtor?.name}: ${state.debt.amount} €`;
+    }
+    if (state.phase === 'awaiting_roll') {
+      if (currentPlayer.inJail) {
+        return `${currentPlayer.name} está en prisión (intento ${currentPlayer.jailTurns + 1}/3)`;
+      }
+      return canLocalAct ? `Tu turno · Tira los dados` : `Esperando a ${currentPlayer.name}…`;
+    }
+    if (state.phase === 'turn_end') {
+      return canLocalAct ? `Gestiona propiedades o finaliza el turno` : `Turno de ${currentPlayer.name}`;
+    }
+    return '';
+  }, [animating, state.phase, state.orderRoll, state.debt, state.players, expectedActors, currentPlayer, canLocalAct]);
+
+  return (
+    <div className="match-root">
+      <canvas ref={canvasRef} className="board-canvas" />
+
+      {/* Top HUD Header */}
+      <header className="hud-header">
+        <div className="hud-top-row">
+          <div
+            style={{
+              width: 'calc(56 * var(--u))',
+              height: 'calc(56 * var(--u))',
+              borderRadius: '50%',
+              background: activeChar.accent_color,
+              border: 'calc(4 * var(--u)) solid #FFFFFF',
+              flexShrink: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontFamily: 'var(--font-display)',
+              fontSize: 'calc(28 * var(--u))',
+              color: '#FFFFFF',
+              textShadow: '0 2px 0 rgba(48,36,82,0.35)',
+            }}
+          >
+            {activeChar.display_name.charAt(0)}
+          </div>
+
+          <div className="hud-city-turn">
+            <div className="hud-city-name">
+              <span>{city.name}</span>
+              {state.settings.parkingPotEnabled && (
+                <span className="hud-pot-pill">Bote: {state.parkingPot} €</span>
+              )}
+              {state.settings.timeLimitMinutes > 0 && (
+                <span className="hud-pot-pill" style={{ background: '#E9DBFF' }}>
+                  ⏱ {formatRemainingTime(state.settings.timeLimitMinutes, state.elapsedSeconds)}
+                </span>
+              )}
+            </div>
+            <div className="hud-turn-line">
+              Turno {state.turnNumber} · {currentPlayer.name}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Vista general del tablero"
+            className={`hud-overview-btn ${overview ? 'active' : ''}`}
+            onClick={toggleOverview}
+          >
+            <OverviewMapIcon size={30} />
+          </button>
+        </div>
+
+        {/* Separated readable balances */}
+        <div className="hud-balances-grid">
+          {state.players.map((p, idx) => {
+            const pChar = resourceManager.getCharacterById(p.characterId);
+            const isTurn = idx === state.currentPlayerIndex && state.phase !== 'order_roll';
+            return (
+              <div
+                key={p.id}
+                className={`hud-balance-chip ${isTurn ? 'active-turn' : ''} ${p.bankrupt ? 'bankrupt' : ''}`}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 'calc(7 * var(--u))', minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 'calc(16 * var(--u))',
+                      height: 'calc(16 * var(--u))',
+                      borderRadius: '50%',
+                      background: pChar.accent_color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span className="hud-player-name">{p.name}</span>
+                </span>
+                <span className="hud-player-cash">{p.cash} €</span>
+              </div>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Dice Settled Toast */}
+      {diceToast && (
+        <div className="dice-banner">
+          <div className="display-title" style={{ fontSize: 'calc(54 * var(--u))', color: '#FFD34E', textShadow: 'none' }}>
+            {diceToast.d1} + {diceToast.d2} = {diceToast.sum}
+          </div>
+          {diceToast.isDouble && (
+            <div className="display-title" style={{ fontSize: 'calc(32 * var(--u))', color: '#24CAFA', textShadow: 'none' }}>
+              ¡DOBLES!
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Floating Cash Deltas + Gold Coin Accent */}
+      <div className="float-cash-layer">
+        {floatingCash.map((item) => (
+          <div
+            key={item.id}
+            className="float-cash-item"
+            style={{ color: item.amount >= 0 ? '#FFD34E' : '#FF7094' }}
+          >
+            {item.amount >= 0 ? `🪙 ${item.label}` : item.label}
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom Floating Actions (hidden during motion/modals) */}
+      {!hideBottomControls && (
+        <div className="hud-bottom-dock">
+          {hintText && <div className="hud-hint-pill">{hintText}</div>}
+
+          {/* Jail extra options */}
+          {state.phase === 'awaiting_roll' && currentPlayer.inJail && canLocalAct && (
+            <div className="choice-row choice-row-2">
+              <button
+                type="button"
+                disabled={currentPlayer.cash < 50}
+                className="toy-btn toy-btn-coral toy-btn-compact"
+                onClick={() => onDispatch({ type: 'jail_pay', actorId: activeActorId! })}
+              >
+                Pagar 50 €
+              </button>
+              <button
+                type="button"
+                disabled={currentPlayer.jailCards.length === 0}
+                className="toy-btn toy-btn-gold toy-btn-compact"
+                onClick={() => onDispatch({ type: 'jail_use_card', actorId: activeActorId! })}
+              >
+                Usar pase ({currentPlayer.jailCards.length})
+              </button>
+            </div>
+          )}
+
+          <div className="hud-actions-row">
+            {state.phase === 'order_roll' && (
+              <button
+                type="button"
+                disabled={!canLocalAct}
+                className="toy-btn toy-btn-gold"
+                style={{ flex: 1 }}
+                onClick={() => activeActorId && onDispatch({ type: 'roll_order', actorId: activeActorId })}
+              >
+                <DiceIcon size={34} />
+                ¡TIRA!
+              </button>
+            )}
+
+            {state.phase === 'awaiting_roll' && (
+              <button
+                type="button"
+                disabled={!canLocalAct}
+                className="toy-btn toy-btn-gold"
+                style={{ flex: 1 }}
+                onClick={() => activeActorId && onDispatch({ type: 'roll_dice', actorId: activeActorId })}
+              >
+                <DiceIcon size={34} />
+                ¡TIRA!
+              </button>
+            )}
+
+            {state.phase === 'turn_end' && (
+              <button
+                type="button"
+                disabled={!canLocalAct}
+                className="toy-btn toy-btn-purple"
+                style={{ flex: 1, fontSize: 'calc(28 * var(--u))' }}
+                onClick={() => activeActorId && onDispatch({ type: 'end_turn', actorId: activeActorId })}
+              >
+                Finalizar turno
+              </button>
+            )}
+
+            {state.phase === 'debt' && state.debt && (
+              <button
+                type="button"
+                disabled={!canLocalAct}
+                className="toy-btn toy-btn-coral"
+                style={{ flex: 1, fontSize: 'calc(27 * var(--u))' }}
+                onClick={() => setMgmtOpen(true)}
+              >
+                Resolver deuda ({state.debt.amount} €)
+              </button>
+            )}
+
+            {state.phase !== 'order_roll' && (
+              <button
+                type="button"
+                className="toy-btn toy-btn-cyan"
+                style={{ minWidth: 'calc(200 * var(--u))', fontSize: 'calc(28 * var(--u))' }}
+                onClick={() => setMgmtOpen(true)}
+              >
+                Gestión
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 8-Sector Roulette (plays for ~2s before card_reveal) */}
+      {!animating && state.phase === 'card_roulette' && state.pendingCard && (
+        <RouletteModal
+          deck={state.pendingCard.deck}
+          targetCategory={state.pendingCard.rouletteCategory}
+          onSpinFinished={handleRouletteFinished}
+        />
+      )}
+
+      {/* Modular Action Card Bottom Sheets */}
+      {!animating && (
+        <ActionCardSheet
+          state={state}
+          canAct={canLocalAct}
+          onBuy={() => activeActorId && onDispatch({ type: 'buy_property', actorId: activeActorId })}
+          onStartAuction={() => activeActorId && onDispatch({ type: 'start_auction', actorId: activeActorId })}
+          onChooseTax={(modeChoice) =>
+            activeActorId && onDispatch({ type: 'choose_tax', actorId: activeActorId, mode: modeChoice })
+          }
+          onResolveCard={(choice) =>
+            activeActorId && onDispatch({ type: 'resolve_card', actorId: activeActorId, choice })
+          }
+          onResolveMortgageTransfer={(tileIndex, unmortgageNow) =>
+            activeActorId &&
+            onDispatch({
+              type: 'resolve_mortgage_transfer',
+              actorId: activeActorId,
+              tileIndex,
+              unmortgageNow,
+            })
+          }
+          onExitGameOver={onLeave}
+        />
+      )}
+
+      {/* Auction Modal */}
+      {!animating && state.phase === 'auction' && (
+        <AuctionModal
+          state={state}
+          canLocalAct={canLocalAct}
+          onBid={(actorId, amount) => onDispatch({ type: 'auction_bid', actorId, amount })}
+          onPass={(actorId) => onDispatch({ type: 'auction_pass', actorId })}
+        />
+      )}
+
+      {/* Incoming Trade Offer Review Modal */}
+      {!animating && state.phase === 'trade_offer' && (
+        <TradeOfferReviewModal
+          state={state}
+          canRespond={canLocalAct}
+          onRespond={(actorId, accept) => onDispatch({ type: 'respond_trade', actorId, accept })}
+        />
+      )}
+
+      {/* Property Management Panel */}
+      {mgmtOpen && (
+        <ManagementPanel
+          state={state}
+          mode={mode}
+          localPlayerId={localPlayerId}
+          onClose={() => setMgmtOpen(false)}
+          onOpenTrade={(fromId) => {
+            setMgmtOpen(false);
+            setTradeFromPlayerId(fromId);
+          }}
+          onBuild={(actorId, tileIndex) => onDispatch({ type: 'build_property', actorId, tileIndex })}
+          onSell={(actorId, tileIndex) => onDispatch({ type: 'sell_building', actorId, tileIndex })}
+          onMortgage={(actorId, tileIndex) => onDispatch({ type: 'mortgage_property', actorId, tileIndex })}
+          onUnmortgage={(actorId, tileIndex) => onDispatch({ type: 'unmortgage_property', actorId, tileIndex })}
+          onPayDebt={(actorId) => onDispatch({ type: 'pay_debt', actorId })}
+          onDeclareBankruptcy={(actorId) => onDispatch({ type: 'declare_bankruptcy', actorId })}
+        />
+      )}
+
+      {/* Trade Composer Modal */}
+      {tradeFromPlayerId && (
+        <TradeComposerModal
+          state={state}
+          fromPlayerId={tradeFromPlayerId}
+          onCancel={() => setTradeFromPlayerId(null)}
+          onPropose={(payload) => {
+            onDispatch({
+              type: 'propose_trade',
+              actorId: tradeFromPlayerId,
+              ...payload,
+            });
+            setTradeFromPlayerId(null);
+          }}
+        />
+      )}
+
+      {/* Network Disconnection Coherent Overlay */}
+      {connectionStatus === 'disconnected' && (
+        <div className="card-sheet-backdrop" style={{ justifyContent: 'center', zIndex: 60 }}>
+          <div className="action-card">
+            <div className="action-card-header" style={{ background: 'var(--coral)' }}>
+              <h3 className="action-card-title" style={{ fontSize: 'calc(32 * var(--u))' }}>
+                CONEXIÓN INTERRUMPIDA
+              </h3>
+            </div>
+            <div className="action-card-body">
+              <p style={{ margin: 0, fontWeight: 700, fontSize: 'calc(24 * var(--u))' }}>
+                {errorMessage || 'Se perdió la conexión en red local.'}
+              </p>
+              <button type="button" className="toy-btn toy-btn-purple" onClick={onLeave}>
+                Volver al inicio
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

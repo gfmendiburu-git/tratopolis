@@ -1,0 +1,38 @@
+{
+  "luck": [
+    {"text":"Repara tus edificios: paga 25 € por casa y 100 € por hotel.","action":"repairs","house":25,"hotel":100,"id":"luck_1"},
+    {"text":"Avanza hasta Salida y cobra 200 €.","action":"advance","target":0,"id":"luck_2"},
+    {"text":"Avanza a Calle Rúa. Si pasas por Salida, cobra 200 €.","action":"advance","target":11,"id":"luck_3"},
+    {"text":"Paga 150 € de gastos escolares.","action":"cash","amount":-150,"id":"luck_4"},
+    {"text":"Paga 150 € de gastos escolares.","action":"cash","amount":-150,"id":"luck_5"},
+    {"text":"Ve directamente a prisión, sin cobrar por Salida.","action":"jail","id":"luck_6"},
+    {"text":"Recibe 50 € de intereses del banco.","action":"cash","amount":50,"id":"luck_7"},
+    {"text":"Cobras 150 € de un seguro de edificios.","action":"cash","amount":150,"id":"luck_8"},
+    {"text":"Inspección de obras: paga 40 € por casa y 115 € por hotel.","action":"repairs","house":40,"hotel":115,"id":"luck_9"},
+    {"text":"Conserva esta tarjeta para salir de prisión o negociarla.","action":"jail_card","id":"luck_10"},
+    {"text":"Avanza a Plaza de la Judería. Si pasas por Salida, cobra 200 €.","action":"advance","target":24,"id":"luck_11"},
+    {"text":"Retrocede tres casillas.","action":"back","steps":3,"id":"luck_12"},
+    {"text":"Paga una multa de 20 €.","action":"cash","amount":-20,"id":"luck_13","contributes_to_pot":true},
+    {"text":"Ganas un concurso de crucigramas: recibe 100 €.","action":"cash","amount":100,"id":"luck_14"},
+    {"text":"Paga 15 € por exceso de velocidad.","action":"cash","amount":-15,"id":"luck_15","contributes_to_pot":true},
+    {"text":"Avanza a Plaza de los Fueros.","action":"advance","target":39,"id":"luck_16"}
+  ],
+  "community": [
+    {"text":"Cobras 50 € por una venta de acciones.","action":"cash","amount":50,"id":"community_1"},
+    {"text":"Ve directamente a prisión, sin cobrar por Salida.","action":"jail","id":"community_2"},
+    {"text":"Paga 100 € al hospital.","action":"cash","amount":-100,"id":"community_3"},
+    {"text":"Recibes una herencia de 100 €.","action":"cash","amount":100,"id":"community_4"},
+    {"text":"Cobras 100 € de intereses de un depósito.","action":"cash","amount":100,"id":"community_5"},
+    {"text":"Recibes una devolución de 20 €.","action":"cash","amount":20,"id":"community_6"},
+    {"text":"Paga una póliza de seguro de 50 €.","action":"cash","amount":-50,"id":"community_7"},
+    {"text":"Avanza hasta Salida y cobra 200 €.","action":"advance","target":0,"id":"community_8"},
+    {"text":"Es tu cumpleaños: cada jugador te entrega 10 €.","action":"collect_each","amount":10,"id":"community_9"},
+    {"text":"Un error bancario a tu favor: recibe 200 €.","action":"cash","amount":200,"id":"community_10"},
+    {"text":"Recibes 25 € de intereses de acciones.","action":"cash","amount":25,"id":"community_11"},
+    {"text":"Paga una multa de 10 € o saca una tarjeta de Suerte.","action":"choice_chance","id":"community_12"},
+    {"text":"Retrocede hasta Calle Herrerías, sin cobrar por Salida.","action":"back_to","target":1,"id":"community_13"},
+    {"text":"Conserva esta tarjeta para salir de prisión o negociarla.","action":"jail_card","id":"community_14"},
+    {"text":"Paga 50 € de gastos médicos.","action":"cash","amount":-50,"id":"community_15"},
+    {"text":"Segundo premio de un concurso: recibe 10 €.","action":"cash","amount":10,"id":"community_16"}
+  ]
+}

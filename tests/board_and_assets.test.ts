@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { getAssetsCatalog, getCityData, getDefaultDecks } from '../src/data';
+import {
+  deriveReadableCharacterName,
+  normalizeModelToBounds,
+  resourceManager,
+} from '../src/assets';
+import {
+  buildBoardLayout,
+  buildInnerCornerDecorations,
+  getBuildingSlotTransform,
+  getOccupantOffset,
+} from '../src/scene/boardLayout';
+import {
+  buildDiceTrajectory,
+  detectTopFace,
+  getDiceVariantCount,
+} from '../src/scene/dicePhysics';
+
+describe('Tudela board data, 3D layout, asset normalization, and dice physics', () => {
+  it('contains exactly 40 tiles with 8 street groups, 4 stations, and 2 utilities', () => {
+    const city = getCityData('tudela');
+    expect(city.tiles).toHaveLength(40);
+    expect(city.tiles[0].name).toBe('Salida');
+    expect(city.tiles[10].name).toContain('Cárcel');
+    expect(city.tiles[20].name).toContain('Aparcamiento');
+    expect(city.tiles[30].name).toBe('Ve a la cárcel');
+    expect(city.tiles[39].name).toBe('Plaza de los Fueros');
+
+    const streetGroups = new Set(
+      city.tiles
+        .filter((t) => t.kind === 'property' && t.group !== 'rail' && t.group !== 'utility')
+        .map((t) => t.group),
+    );
+    expect(streetGroups.size).toBe(8);
+    expect(city.tiles.filter((t) => t.group === 'rail')).toHaveLength(4);
+    expect(city.tiles.filter((t) => t.group === 'utility')).toHaveLength(2);
+  });
+
+  it('preserves 16 luck and 16 community cards including repeated luck_4 and luck_5', () => {
+    const decks = getDefaultDecks();
+    expect(decks.luck).toHaveLength(16);
+    expect(decks.community).toHaveLength(16);
+    const l4 = decks.luck.find((c) => c.id === 'luck_4');
+    const l5 = decks.luck.find((c) => c.id === 'luck_5');
+    expect(l4?.text).toBe('Paga 150 € de gastos escolares.');
+    expect(l5?.text).toBe('Paga 150 € de gastos escolares.');
+  });
+
+  it('arranges 40 tiles in a continuous 10-per-side square with unobstructed central plaza and outer building strips', () => {
+    const layout = buildBoardLayout();
+    expect(layout).toHaveLength(40);
+    expect(layout.filter((t) => t.isCorner).map((t) => t.index)).toEqual([0, 10, 20, 30]);
+
+    // Consecutive tiles are exactly 2.0 units apart
+    for (let i = 0; i < 40; i++) {
+      const a = layout[i].center;
+      const b = layout[(i + 1) % 40].center;
+      expect(a.distanceTo(b)).toBeCloseTo(2.0, 4);
+    }
+
+    // Houses sit strictly on outer strip away from tile center
+    for (const sampleIdx of [1, 11, 21, 31]) {
+      const tf = layout[sampleIdx];
+      for (let slot = 0; slot < 4; slot++) {
+        const b = getBuildingSlotTransform(tf, 4, slot);
+        const offsetFromCenter = b.position.clone().sub(tf.center);
+        expect(offsetFromCenter.dot(tf.outwardNormal)).toBeGreaterThan(0.65);
+      }
+    }
+
+    // 1 occupant rests at exact tile center; 2..4 occupants separate cleanly
+    const t1 = layout[1];
+    expect(getOccupantOffset(t1, 0, 1).length()).toBe(0);
+    expect(getOccupantOffset(t1, 0, 2).distanceTo(getOccupantOffset(t1, 1, 2))).toBeGreaterThan(0.5);
+    expect(getOccupantOffset(t1, 0, 4).distanceTo(getOccupantOffset(t1, 3, 4))).toBeGreaterThan(0.5);
+
+    // Inner park decorations stay clear of the central dice circle (radius 4.6)
+    const props = buildInnerCornerDecorations();
+    expect(props.length).toBeGreaterThanOrEqual(32);
+    for (const p of props) {
+      const r = Math.hypot(p.position[0], p.position[2]);
+      expect(r).toBeGreaterThan(5.0);
+    }
+  });
+
+  it('normalizes arbitrary 3D model sizes to exact bounds centered at y = 0 and derives readable names', () => {
+    const giantHouse = new THREE.Mesh(new THREE.BoxGeometry(12, 18, 9));
+    giantHouse.position.set(5, -7, 3);
+    const normalizedHouse = normalizeModelToBounds(giantHouse, {
+      maxWidth: 0.38,
+      maxDepth: 0.38,
+      maxHeight: 0.40,
+    });
+    const box = new THREE.Box3().setFromObject(normalizedHouse);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    expect(box.min.y).toBeCloseTo(0, 3);
+    expect(center.x).toBeCloseTo(0, 3);
+    expect(center.z).toBeCloseTo(0, 3);
+    expect(size.x).toBeLessThanOrEqual(0.381);
+    expect(size.z).toBeLessThanOrEqual(0.381);
+    expect(size.y).toBeLessThanOrEqual(0.401);
+
+    expect(deriveReadableCharacterName('characters/don_quijote_v2.glb')).toBe('Don Quijote');
+    expect(getAssetsCatalog().characters.length).toBeGreaterThanOrEqual(4);
+    expect(resourceManager.getCharacters().length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('provides >= 8 dynamic physics dice variants that spin > 2 turns, travel > 1 tile, and land on exact target faces', () => {
+    const count = getDiceVariantCount();
+    expect(count).toBeGreaterThanOrEqual(8);
+
+    for (let v = 0; v < count; v++) {
+      const target1 = (v % 6) + 1;
+      const target2 = ((v * 2 + 1) % 6) + 1;
+      const traj = buildDiceTrajectory(target1, target2, v);
+
+      // More than 2 full revolutions (4 * PI rad) and > 1 tile (2.0 units) travel
+      expect(traj.stats.die1TotalSpinRad).toBeGreaterThan(Math.PI * 4);
+      expect(traj.stats.die2TotalSpinRad).toBeGreaterThan(Math.PI * 4);
+      expect(traj.stats.die1TravelDist).toBeGreaterThan(2.0);
+      expect(traj.stats.die2TravelDist).toBeGreaterThan(2.0);
+      expect(traj.impacts.length).toBeGreaterThan(0);
+
+      // Final face matches rules target with zero post-roll correction
+      const endQ1 = new THREE.Quaternion(...traj.die1[traj.die1.length - 1].quat);
+      const endQ2 = new THREE.Quaternion(...traj.die2[traj.die2.length - 1].quat);
+      expect(detectTopFace(endQ1).face).toBe(target1);
+      expect(detectTopFace(endQ2).face).toBe(target2);
+    }
+  });
+
+  it('loads and validates all 51 KayKit character GLBs and shared Rig_Medium animations', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const { clone: cloneSkinned } = await import('three/examples/jsm/utils/SkeletonUtils.js');
+
+    const catalog = getAssetsCatalog();
+    expect(catalog.characters).toHaveLength(51);
+
+    const customDir = path.resolve(process.cwd(), 'public/assets/custom');
+    for (const bundle of catalog.shared_animation_bundles) {
+      expect(fs.existsSync(path.join(customDir, bundle))).toBe(true);
+    }
+    for (const ch of catalog.characters) {
+      expect(ch.model_path).toBeTruthy();
+      expect(fs.existsSync(path.join(customDir, ch.model_path!))).toBe(true);
+    }
+
+    // Parse shared animations & sample characters using real Three.js GLTFLoader
+    (globalThis as unknown as Record<string, unknown>).self = globalThis;
+    (globalThis as unknown as Record<string, unknown>).createImageBitmap = async () => ({
+      width: 1,
+      height: 1,
+      close() {},
+    });
+
+    const parseGlb = (filePath: string) => {
+      const buf = fs.readFileSync(filePath);
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      return new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>(
+        (resolve, reject) => new GLTFLoader().parse(ab, '', resolve, reject),
+      );
+    };
+
+    const sharedClips: THREE.AnimationClip[] = [];
+    for (const bundle of catalog.shared_animation_bundles) {
+      const parsed = await parseGlb(path.join(customDir, bundle));
+      sharedClips.push(...parsed.animations);
+    }
+
+    // Verify all 4 mapped locomotion clip categories resolve cleanly
+    for (const state of ['idle', 'walk', 'run', 'jump'] as const) {
+      const aliases = catalog.default_animation_clips[state].map((s) => s.toLowerCase());
+      const found = sharedClips.find((c) => aliases.includes(c.name.toLowerCase()));
+      expect(found, `Missing clip for ${state}`).toBeDefined();
+    }
+
+    const idleClip = sharedClips.find((c) => c.name === 'Idle_A')!;
+    for (const sampleId of [
+      'kaykit_knight',
+      'kaykit_combat_mech',
+      'kaykit_action_figure',
+      'kaykit_paladin',
+      'kaykit_witch',
+      'kaykit_toy_soldier',
+      'kaykit_space_ranger',
+    ]) {
+      const entry = catalog.characters.find((c) => c.id === sampleId)!;
+      const gltf = await parseGlb(path.join(customDir, entry.model_path!));
+      const cloned = cloneSkinned(gltf.scene);
+
+      // Every animation track must bind to a real bone on the cloned skeleton
+      for (const track of idleClip.tracks) {
+        const parsedTrack = THREE.PropertyBinding.parseTrackName(track.name);
+        expect(THREE.PropertyBinding.findNode(cloned, parsedTrack.nodeName)).not.toBeNull();
+      }
+
+      const mixer = new THREE.AnimationMixer(cloned);
+      mixer.clipAction(idleClip).play();
+      mixer.update(0.01);
+      cloned.updateMatrixWorld(true);
+
+      const normalized = normalizeModelToBounds(cloned, { maxHeight: entry.target_height });
+      const box = new THREE.Box3().setFromObject(normalized);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      expect(box.min.y).toBeCloseTo(0, 2);
+      expect(size.y).toBeCloseTo(1.1, 2);
+    }
+  });
+});
+
