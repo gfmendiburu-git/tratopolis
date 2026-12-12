@@ -651,6 +651,7 @@ export class BoardSceneController {
     const sample = sampleMovementPlan(mv.plan, mv.elapsed);
     entry.instance.setAnimationState(sample.animState);
     entry.container.position.set(sample.position.x, 0.09 + sample.hopY, sample.position.z);
+    entry.container.scale.set(sample.scaleXZ, sample.scaleY, sample.scaleXZ);
 
     // Progressive shortest-angle yaw rotation (smooth corner turning, no sudden snapping)
     const targetYaw = Math.atan2(sample.direction.x, sample.direction.z);
@@ -663,6 +664,7 @@ export class BoardSceneController {
     if (mv.elapsed >= mv.plan.totalDuration) {
       entry.currentTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
       entry.container.position.copy(entry.targetPos);
+      entry.container.scale.set(1, 1, 1);
       entry.instance.setAnimationState('idle');
       const cb = mv.onComplete;
       this.activeMove = null;

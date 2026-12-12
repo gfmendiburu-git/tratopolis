@@ -9,7 +9,7 @@
     "idle": ["Idle_A", "Idle_B", "Idle", "idle", "Stand"],
     "walk": ["Walking_A", "Walking_B", "Walking_C", "Walk", "walk", "Walking"],
     "run": ["Running_A", "Running_B", "Run", "run", "Running", "Sprint"],
-    "jump": ["Jump_Idle", "Jump_Full_Short", "Jump_Start", "Jump", "jump", "Hop"]
+    "jump": ["Jump_Full_Short", "Jump_Start", "Jump_Idle", "Jump", "jump", "Hop"]
   },
   "characters": [
     {

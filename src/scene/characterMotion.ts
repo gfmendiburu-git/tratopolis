@@ -7,12 +7,14 @@ export interface MotionSegment {
   kind: 'walk' | 'run' | 'jump';
   animState: AnimationClipState;
   start: THREE.Vector3;
-  control: THREE.Vector3; // Quadratic Bezier control point (midpoint for straight segments, corner center for turns)
+  control: THREE.Vector3; // Quadratic Bezier control point (midpoint for straight, corner center for turns)
   end: THREE.Vector3;
   startTime: number;
   duration: number;
   hopHeight: number;
   curvatureSign: number;
+  easeMode: 'linear' | 'in' | 'out' | 'in_out';
+  followsJump: boolean;
 }
 
 export interface CharacterMovementPlan {
@@ -26,19 +28,23 @@ export interface MotionSample {
   direction: THREE.Vector3;
   animState: AnimationClipState;
   hopY: number;
+  scaleY: number;
+  scaleXZ: number;
   progress: number;
   curvature: number;
 }
 
 const GROUND_Y = 0.09;
-// Edge margin on each tile: border sits at 0.50 between centers; takeoff at 0.34, land at 0.66 (0.32u inside each tile)
-const TAKEOFF_T = 0.34;
-const LANDING_T = 0.66;
+// Border sits at 0.50 between tile centers (2.0u apart):
+// Takeoff at 0.30 (0.40u before seam), landing at 0.70 (0.40u past seam) -> 0.80u hop distance
+const TAKEOFF_T = 0.30;
+const LANDING_T = 0.70;
 
-const WALK_SPEED_UPS = 2.85; // ~0.70s per 2.0u tile — unhurried, clear Walking_A strides
-const RUN_SPEED_UPS = 2.75;  // ~0.52s per 1.44u run across tile — clear Running_A strides
-const HOP_DURATION_SEC = 0.36; // Crisp readable small hop in Jump_Idle pose
-const HOP_ARC_HEIGHT = 0.44;
+const WALK_SPEED_UPS = 2.30; // ~0.87s per 2.0u tile matched to Walking_A (timeScale 1.25)
+const RUN_SPEED_UPS = 2.55;  // ~0.47s per 1.20u run across tile matched to Running_A (timeScale 0.96)
+const HOP_DURATION_SEC = 0.36; // 0.80u / 0.36s = 2.22 u/s -> preserves horizontal momentum cleanly!
+const HOP_ARC_HEIGHT = 0.36;   // Snappy toy gravity (~22 u/s^2) parabolic hop
+const LANDING_SQUASH_SEC = 0.11;
 
 function evalQuadBezier(a: THREE.Vector3, c: THREE.Vector3, b: THREE.Vector3, t: number): THREE.Vector3 {
   const mt = 1 - t;
@@ -79,6 +85,22 @@ function computeCurvatureSign(a: THREE.Vector3, c: THREE.Vector3, b: THREE.Vecto
   return d1.x * d2.z - d1.z * d2.x;
 }
 
+function applyEase(t: number, mode: MotionSegment['easeMode']): number {
+  if (mode === 'in') {
+    // Smooth acceleration from rest into full running/walking pace
+    return 0.45 * t + 0.55 * t * t;
+  }
+  if (mode === 'out') {
+    // Smooth weighted deceleration to exact stop
+    const inv = 1 - t;
+    return 1 - (0.45 * inv + 0.55 * inv * inv);
+  }
+  if (mode === 'in_out') {
+    return t * t * (3 - 2 * t);
+  }
+  return t;
+}
+
 export function buildCharacterMovementPlan(params: {
   tileIndices: number[];
   layout: TileTransform[];
@@ -99,6 +121,8 @@ export function buildCharacterMovementPlan(params: {
     end: THREE.Vector3,
     duration: number,
     hopHeight: number,
+    easeMode: MotionSegment['easeMode'] = 'linear',
+    followsJump = false,
   ) => {
     const safeDur = Math.max(0.08, duration);
     segments.push({
@@ -111,6 +135,8 @@ export function buildCharacterMovementPlan(params: {
       duration: safeDur,
       hopHeight,
       curvatureSign: computeCurvatureSign(start, control, end),
+      easeMode,
+      followsJump,
     });
     cursorTime += safeDur;
   };
@@ -119,10 +145,10 @@ export function buildCharacterMovementPlan(params: {
     return { segments, totalDuration: 0, tileIndices };
   }
 
-  // Direct transfer to Jail: single high leap directly to tile 10
+  // Direct transfer to Jail: single high parabolic leap directly to tile 10
   if (directToJail) {
     const mid = startPos.clone().lerp(endPos, 0.5);
-    pushSeg('jump', 'jump', startPos, mid, endPos, 0.85, 2.6);
+    pushSeg('jump', 'jump', startPos, mid, endPos, 0.85, 2.5, 'in_out', false);
     return { segments, totalDuration: cursorTime, tileIndices };
   }
 
@@ -133,11 +159,7 @@ export function buildCharacterMovementPlan(params: {
   const steps = tileIndices.length - 1;
 
   if (style === 'jump') {
-    // Exact cadence:
-    // 1. Run from startPos to slightly before exit edge of tile 0
-    // 2. Small crisp hop across edge onto slightly past entry edge of tile 1
-    // 3. Run across intermediate tile (with smooth corner curve if corner) to before its exit edge, repeat
-    // 4. On final tile, run from landing spot to final resting position and stop!
+    // 1. Accelerate smoothly from startPos to slightly before exit edge of tile 0
     const firstTakeoff = centers[0].clone().lerp(centers[1], TAKEOFF_T);
     const startRunDist = startPos.distanceTo(firstTakeoff);
     if (startRunDist > 0.04) {
@@ -147,8 +169,10 @@ export function buildCharacterMovementPlan(params: {
         startPos,
         startPos.clone().lerp(firstTakeoff, 0.5),
         firstTakeoff,
-        Math.max(0.24, startRunDist / RUN_SPEED_UPS),
+        Math.max(0.28, (startRunDist / RUN_SPEED_UPS) * 1.18),
         0,
+        'in',
+        false,
       );
     }
 
@@ -156,7 +180,7 @@ export function buildCharacterMovementPlan(params: {
       const takeoff = centers[k].clone().lerp(centers[k + 1], TAKEOFF_T);
       const landing = centers[k].clone().lerp(centers[k + 1], LANDING_T);
 
-      // Small hop across tile seam
+      // 2. Small parabolic hop across the tile seam conserving forward momentum
       pushSeg(
         'jump',
         'jump',
@@ -165,10 +189,12 @@ export function buildCharacterMovementPlan(params: {
         landing,
         HOP_DURATION_SEC,
         HOP_ARC_HEIGHT,
+        'linear',
+        false,
       );
 
       if (k < steps - 1) {
-        // Run across intermediate tile (k + 1) toward its exit takeoff point
+        // 3. Run smoothly across intermediate tile (with rounded Bezier curve at corners)
         const nextTakeoff = centers[k + 1].clone().lerp(centers[k + 2], TAKEOFF_T);
         const cornerControl = centers[k + 1];
         const runLen = estimateCurveLength(landing, cornerControl, nextTakeoff);
@@ -180,9 +206,11 @@ export function buildCharacterMovementPlan(params: {
           nextTakeoff,
           Math.max(0.42, runLen / RUN_SPEED_UPS),
           0,
+          'linear',
+          true,
         );
       } else {
-        // Final tile: run from landing spot to final resting position
+        // 4. Final tile: decelerate smoothly from landing point into final resting position
         const finalDist = landing.distanceTo(endPos);
         pushSeg(
           'run',
@@ -190,8 +218,10 @@ export function buildCharacterMovementPlan(params: {
           landing,
           landing.clone().lerp(endPos, 0.5),
           endPos,
-          Math.max(0.28, finalDist / RUN_SPEED_UPS),
+          Math.max(0.30, (finalDist / RUN_SPEED_UPS) * 1.22),
           0,
+          'out',
+          true,
         );
       }
     }
@@ -199,7 +229,7 @@ export function buildCharacterMovementPlan(params: {
     return { segments, totalDuration: cursorTime, tileIndices };
   }
 
-  // Walk mode: smooth continuous walking pace (~0.70s per tile) with rounded corner Bezier turns
+  // Walk mode: continuous natural walk with rounded Bezier corners and smooth start/stop easing
   const points = centers.map((c, i) => (i === 0 ? startPos.clone() : i === steps ? endPos.clone() : c));
   let prevAnchor = points[0];
 
@@ -221,6 +251,8 @@ export function buildCharacterMovementPlan(params: {
           turnIn,
           straightDist / WALK_SPEED_UPS,
           0,
+          'linear',
+          false,
         );
       }
 
@@ -233,6 +265,8 @@ export function buildCharacterMovementPlan(params: {
         turnOut,
         curveDist / WALK_SPEED_UPS,
         0,
+        'linear',
+        false,
       );
       prevAnchor = turnOut;
     } else {
@@ -247,10 +281,20 @@ export function buildCharacterMovementPlan(params: {
           target,
           dist / WALK_SPEED_UPS,
           0,
+          'linear',
+          false,
         );
       }
       prevAnchor = target;
     }
+  }
+
+  // Apply gentle ease-in on first walk segment and ease-out on last walk segment
+  if (segments.length === 1) {
+    segments[0].easeMode = 'in_out';
+  } else if (segments.length > 1) {
+    segments[0].easeMode = 'in';
+    segments[segments.length - 1].easeMode = 'out';
   }
 
   return { segments, totalDuration: cursorTime, tileIndices };
@@ -263,6 +307,8 @@ export function sampleMovementPlan(plan: CharacterMovementPlan, elapsedSec: numb
       direction: new THREE.Vector3(0, 0, 1),
       animState: 'idle',
       hopY: 0,
+      scaleY: 1,
+      scaleXZ: 1,
       progress: 1,
       curvature: 0,
     };
@@ -278,16 +324,37 @@ export function sampleMovementPlan(plan: CharacterMovementPlan, elapsedSec: numb
     }
   }
 
-  const localT = Math.max(0, Math.min(1, (clampedT - seg.startTime) / seg.duration));
-  const pos = evalQuadBezier(seg.start, seg.control, seg.end, localT);
-  const dir = evalQuadBezierTangent(seg.start, seg.control, seg.end, localT);
-  const hopY = seg.hopHeight > 0 ? Math.sin(localT * Math.PI) * seg.hopHeight : 0;
+  const timeInSeg = Math.max(0, clampedT - seg.startTime);
+  const rawT = Math.max(0, Math.min(1, timeInSeg / seg.duration));
+  const easedT = applyEase(rawT, seg.easeMode);
+
+  const pos = evalQuadBezier(seg.start, seg.control, seg.end, easedT);
+  const dir = evalQuadBezierTangent(seg.start, seg.control, seg.end, easedT);
+
+  // True parabolic gravity arc: 4 * h * u * (1 - u)
+  const hopY = seg.hopHeight > 0 ? 4 * seg.hopHeight * rawT * (1 - rawT) : 0;
+
+  // Subtle landing compression cushion right after touching down from a hop
+  let scaleY = 1;
+  let scaleXZ = 1;
+  if (seg.followsJump && timeInSeg < LANDING_SQUASH_SEC) {
+    const squash = Math.sin((timeInSeg / LANDING_SQUASH_SEC) * Math.PI) * 0.08;
+    scaleY = 1 - squash;
+    scaleXZ = 1 + squash * 0.45;
+  } else if (seg.kind === 'jump' && rawT < 0.18) {
+    // Subtle vertical stretch at push-off
+    const stretch = Math.sin((rawT / 0.18) * Math.PI) * 0.05;
+    scaleY = 1 + stretch;
+    scaleXZ = 1 - stretch * 0.4;
+  }
 
   return {
     position: pos,
     direction: dir,
     animState: seg.animState,
     hopY,
+    scaleY,
+    scaleXZ,
     progress: plan.totalDuration > 0 ? clampedT / plan.totalDuration : 1,
     curvature: seg.curvatureSign,
   };

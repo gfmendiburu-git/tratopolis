@@ -267,22 +267,39 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
     // Readable pacing (>= 0.75s per tile) so animations are clearly visible
     expect(jumpPlan.totalDuration / 3).toBeGreaterThanOrEqual(0.75);
 
-    // First hop takes off before seam and lands past entry edge of corner tile 10
+    // First hop takes off before seam (0.60u from center) and lands past entry edge (0.60u from next center)
     const firstHop = jumpPlan.segments[1];
+    const midRun = jumpPlan.segments[2];
     expect(firstHop.hopHeight).toBeGreaterThan(0.3);
-    expect(firstHop.hopHeight).toBeLessThan(0.6);
-    expect(firstHop.start.distanceTo(layout[9].center.clone().setY(0.09))).toBeCloseTo(0.68, 2);
-    expect(firstHop.end.distanceTo(layout[10].center.clone().setY(0.09))).toBeCloseTo(0.68, 2);
+    expect(firstHop.hopHeight).toBeLessThan(0.5);
+    expect(firstHop.start.distanceTo(layout[9].center.clone().setY(0.09))).toBeCloseTo(0.60, 2);
+    expect(firstHop.end.distanceTo(layout[10].center.clone().setY(0.09))).toBeCloseTo(0.60, 2);
 
-    // Mid-hop sample has positive hopY and jump animation; final sample lands at endPos
-    const midHopSample = sampleMovementPlan(jumpPlan, firstHop.startTime + firstHop.duration / 2);
-    expect(midHopSample.animState).toBe('jump');
+    // Conserved forward momentum: no abrupt mid-air braking between run and hop
+    const hopHorizSpeed = firstHop.start.distanceTo(firstHop.end) / firstHop.duration;
+    const runHorizSpeed = midRun.start.distanceTo(midRun.end) / midRun.duration;
+    expect(hopHorizSpeed / runHorizSpeed).toBeGreaterThanOrEqual(0.8);
+
+    // True parabolic gravity curve: at 25% of hop, height is exactly 0.75 * h; at 50%, 1.0 * h
+    const quarterHop = sampleMovementPlan(jumpPlan, firstHop.startTime + firstHop.duration * 0.25);
+    expect(quarterHop.animState).toBe('jump');
+    expect(quarterHop.hopY).toBeCloseTo(firstHop.hopHeight * 0.75, 2);
+
+    const midHopSample = sampleMovementPlan(jumpPlan, firstHop.startTime + firstHop.duration * 0.5);
     expect(midHopSample.hopY).toBeCloseTo(firstHop.hopHeight, 2);
+
+    // Subtle landing squash right after touching down on next tile
+    const postLanding = sampleMovementPlan(jumpPlan, midRun.startTime + 0.04);
+    expect(postLanding.animState).toBe('run');
+    expect(postLanding.scaleY).toBeLessThan(1.0);
 
     const finalSample = sampleMovementPlan(jumpPlan, jumpPlan.totalDuration);
     expect(finalSample.position.distanceTo(endPos)).toBeLessThan(0.001);
 
-    // Walk mode pacing is also unhurried and clearly legible (>= 0.65s per tile)
+    // Jump catalog prioritizes Jump_Full_Short (push-off -> apex -> landing)
+    expect(getAssetsCatalog().default_animation_clips.jump[0]).toBe('Jump_Full_Short');
+
+    // Walk mode pacing is unhurried and clearly legible (>= 0.80s per tile)
     const walkPlan = buildCharacterMovementPlan({
       tileIndices,
       layout,
@@ -292,7 +309,7 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
       directToJail: false,
     });
     expect(walkPlan.segments.every((s) => s.animState === 'walk')).toBe(true);
-    expect(walkPlan.totalDuration / 3).toBeGreaterThanOrEqual(0.65);
+    expect(walkPlan.totalDuration / 3).toBeGreaterThanOrEqual(0.80);
 
     // Color grading fragment shader encodes linear FBO output back to sRGB after ACES tone mapping
     expect(COLOR_GRADING_FRAGMENT_SHADER).toContain('acesFilmic');

@@ -138,9 +138,9 @@ function resolveRelativeUrl(baseUrl: string, path: string): string {
 
 const CLIP_TIME_SCALES: Record<AnimationClipState, number> = {
   idle: 1.0,
-  walk: 1.15,
-  run: 1.15,
-  jump: 1.0,
+  walk: 1.25,
+  run: 0.96,
+  jump: 1.38,
 };
 
 class AssetResourceManager {
@@ -377,10 +377,27 @@ class AssetResourceManager {
             this.clips.idle;
           if (!targetClip || !this.mixer) return;
           const nextAction = this.mixer.clipAction(targetClip);
-          nextAction.setEffectiveTimeScale(CLIP_TIME_SCALES[nextState]);
           nextAction.reset();
+
+          if (nextState === 'jump') {
+            nextAction.setLoop(THREE.LoopOnce, 1);
+            nextAction.clampWhenFinished = true;
+            // Start Jump_Full_Short right at push-off (0.22s) so takeoff -> apex -> landing syncs with the 0.36s hop
+            if (targetClip.name.toLowerCase().includes('jump_full_short')) {
+              nextAction.time = 0.22;
+              nextAction.setEffectiveTimeScale(0.50 / 0.36);
+            } else {
+              nextAction.setEffectiveTimeScale(CLIP_TIME_SCALES.jump);
+            }
+          } else {
+            nextAction.setLoop(THREE.LoopRepeat, Infinity);
+            nextAction.clampWhenFinished = false;
+            nextAction.setEffectiveTimeScale(CLIP_TIME_SCALES[nextState]);
+          }
+
+          const fadeSec = nextState === 'jump' ? 0.06 : nextState === 'idle' ? 0.16 : 0.09;
           if (this.activeAction && this.activeAction !== nextAction) {
-            nextAction.crossFadeFrom(this.activeAction, 0.09, true);
+            nextAction.crossFadeFrom(this.activeAction, fadeSec, true);
           }
           nextAction.play();
           this.activeAction = nextAction;
