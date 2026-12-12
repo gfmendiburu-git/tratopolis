@@ -62,6 +62,10 @@ export const MatchScreen: React.FC<Props> = ({
 
   const lastRollIdRef = useRef<number>(state.lastDice?.rollId ?? 0);
   const lastProcessedEventIdRef = useRef<number>(0);
+  const boardPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const lastPinchDistRef = useRef<number | null>(null);
+  const lastTapMsRef = useRef<number>(0);
+  const pointerTravelRef = useRef<number>(0);
 
   // Mount Three.js BoardSceneController once
   useEffect(() => {
@@ -139,6 +143,8 @@ export const MatchScreen: React.FC<Props> = ({
 
     if (newRoll) {
       lastRollIdRef.current = newRoll.rollId;
+      setOverview(false);
+      ctrl.setOverviewMode(false);
       setAnimating(true);
       ctrl.syncGameState(state, moveEvent?.actorId);
 
@@ -179,6 +185,8 @@ export const MatchScreen: React.FC<Props> = ({
     }
 
     if (moveEvent && moveEvent.actorId && moveEvent.fromTile !== undefined && moveEvent.toTile !== undefined) {
+      setOverview(false);
+      ctrl.setOverviewMode(false);
       setAnimating(true);
       ctrl.syncGameState(state, moveEvent.actorId);
       ctrl.playCharacterMove({
@@ -205,6 +213,73 @@ export const MatchScreen: React.FC<Props> = ({
       controllerRef.current?.setOverviewMode(next);
       return next;
     });
+  };
+
+  const handleBoardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!overview) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    boardPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointerTravelRef.current = 0;
+
+    if (boardPointersRef.current.size === 1) {
+      controllerRef.current?.beginOverviewDrag();
+      lastPinchDistRef.current = null;
+    } else if (boardPointersRef.current.size === 2) {
+      controllerRef.current?.endOverviewDrag();
+      const [a, b] = Array.from(boardPointersRef.current.values());
+      lastPinchDistRef.current = Math.hypot(b.x - a.x, b.y - a.y);
+    }
+  };
+
+  const handleBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!overview || !boardPointersRef.current.has(e.pointerId)) return;
+    const prev = boardPointersRef.current.get(e.pointerId)!;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    pointerTravelRef.current += Math.hypot(dx, dy);
+    boardPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (boardPointersRef.current.size === 1) {
+      const h = canvasRef.current?.clientHeight || window.innerHeight;
+      controllerRef.current?.panOverviewBy(dx, dy, h);
+    } else if (boardPointersRef.current.size >= 2) {
+      const [a, b] = Array.from(boardPointersRef.current.values());
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (lastPinchDistRef.current && lastPinchDistRef.current > 10 && dist > 10) {
+        controllerRef.current?.scaleOverviewZoom(dist / lastPinchDistRef.current);
+      }
+      lastPinchDistRef.current = dist;
+    }
+  };
+
+  const handleBoardPointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!boardPointersRef.current.has(e.pointerId)) return;
+    boardPointersRef.current.delete(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (boardPointersRef.current.size < 2) {
+      lastPinchDistRef.current = null;
+    }
+    if (boardPointersRef.current.size === 0) {
+      controllerRef.current?.endOverviewDrag();
+      if (overview && pointerTravelRef.current < 14) {
+        const now = performance.now();
+        if (now - lastTapMsRef.current < 300) {
+          controllerRef.current?.toggleOverviewZoom();
+          lastTapMsRef.current = 0;
+        } else {
+          lastTapMsRef.current = now;
+        }
+      }
+    }
+  };
+
+  const handleBoardWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (!overview) return;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    controllerRef.current?.scaleOverviewZoom(factor);
   };
 
   const currentPlayer = state.players[state.currentPlayerIndex];
@@ -243,6 +318,7 @@ export const MatchScreen: React.FC<Props> = ({
   // Brief contextual hint (never repeating full card prose)
   const hintText = useMemo(() => {
     if (animating) return '';
+    if (overview) return 'Arrastra para mover el tablero · Pellizca o doble toque para zoom';
     if (state.phase === 'order_roll' && state.orderRoll) {
       const nextId = expectedActors[0];
       const nextPlayer = state.players.find((p) => p.id === nextId);
@@ -262,11 +338,19 @@ export const MatchScreen: React.FC<Props> = ({
       return canLocalAct ? `Gestiona propiedades o finaliza el turno` : `Turno de ${currentPlayer.name}`;
     }
     return '';
-  }, [animating, state.phase, state.orderRoll, state.debt, state.players, expectedActors, currentPlayer, canLocalAct]);
+  }, [animating, overview, state.phase, state.orderRoll, state.debt, state.players, expectedActors, currentPlayer, canLocalAct]);
 
   return (
     <div className="match-root">
-      <canvas ref={canvasRef} className="board-canvas" />
+      <canvas
+        ref={canvasRef}
+        className={`board-canvas ${overview ? 'overview-interactive' : ''}`}
+        onPointerDown={handleBoardPointerDown}
+        onPointerMove={handleBoardPointerMove}
+        onPointerUp={handleBoardPointerEnd}
+        onPointerCancel={handleBoardPointerEnd}
+        onWheel={handleBoardWheel}
+      />
 
       {/* Top HUD Header */}
       <header className="hud-header">

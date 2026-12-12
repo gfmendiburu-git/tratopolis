@@ -12,7 +12,7 @@ import {
   getBuildingSlotTransform,
   getOccupantOffset,
 } from '../src/scene/boardLayout';
-import { CameraDirector } from '../src/scene/cameraDirector';
+import { CameraDirector, computeOverviewFitDistance } from '../src/scene/cameraDirector';
 import {
   buildCharacterMovementPlan,
   sampleMovementPlan,
@@ -420,5 +420,109 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
     expect(distAtRest).toBeGreaterThan(distAtArrival + 1.2);
     expect(restFrame.lookAt.distanceTo(new THREE.Vector3(endPos.x, 0.65, endPos.z))).toBeLessThan(0.05);
   });
+
+  it('fits all 40 board tiles inside 20:9 and 21:9 portrait viewports in overview mode and clamps pan/zoom', () => {
+    const outerCorners = [
+      new THREE.Vector3(-11.0, 0, -11.0),
+      new THREE.Vector3(11.0, 0, -11.0),
+      new THREE.Vector3(-11.0, 0, 11.0),
+      new THREE.Vector3(11.0, 0, 11.0),
+    ];
+
+    for (const aspect of [393 / 873, 360 / 840]) {
+      const director = new CameraDirector();
+      const fitDist = computeOverviewFitDistance(aspect, 40);
+      expect(fitDist).toBeGreaterThan(60);
+
+      let frame = director.update({
+        dt: 1 / 60,
+        elapsedSec: 0,
+        aspect,
+        overviewMode: true,
+        dice: null,
+        travel: null,
+        buildFocus: null,
+        rest: {
+          characterPos: new THREE.Vector3(10, 0.09, 10),
+          tileForward: new THREE.Vector3(-1, 0, 0),
+        },
+      });
+      for (let i = 1; i <= 180; i++) {
+        frame = director.update({
+          dt: 1 / 60,
+          elapsedSec: i / 60,
+          aspect,
+          overviewMode: true,
+          dice: null,
+          travel: null,
+          buildFocus: null,
+          rest: {
+            characterPos: new THREE.Vector3(10, 0.09, 10),
+            tileForward: new THREE.Vector3(-1, 0, 0),
+          },
+        });
+      }
+
+      const cam = new THREE.PerspectiveCamera(40, aspect, 0.5, 220);
+      cam.position.copy(frame.position);
+      cam.lookAt(frame.lookAt);
+      cam.updateMatrixWorld(true);
+
+      // Every outer corner of the 40-tile board must fit inside portrait screen without clipping
+      for (const corner of outerCorners) {
+        const ndc = corner.clone().project(cam);
+        expect(Math.abs(ndc.x)).toBeLessThanOrEqual(1.0);
+        expect(Math.abs(ndc.y)).toBeLessThanOrEqual(0.85);
+      }
+    }
+
+    // Pan, inertia, pinch zoom, double-tap toggle, and reset behavior
+    const director = new CameraDirector();
+    director.update({
+      dt: 1 / 60,
+      elapsedSec: 0,
+      aspect: 393 / 873,
+      overviewMode: true,
+      dice: null,
+      travel: null,
+      buildFocus: null,
+      rest: {
+        characterPos: new THREE.Vector3(10, 0.09, 10),
+        tileForward: new THREE.Vector3(-1, 0, 0),
+      },
+    });
+
+    director.beginOverviewDrag();
+    director.panOverviewByPixels(-120, -80, 873);
+    const afterDrag = director.getOverviewState();
+    expect(afterDrag.panX).toBeGreaterThan(0);
+    expect(afterDrag.panZ).toBeGreaterThan(0);
+
+    // Extreme swipe clamps strictly to [-12.2, 12.2]
+    director.panOverviewByPixels(-5000, 5000, 873);
+    const clampedPan = director.getOverviewState();
+    expect(clampedPan.panX).toBeCloseTo(12.2, 3);
+    expect(clampedPan.panZ).toBeCloseTo(-12.2, 3);
+    director.endOverviewDrag();
+
+    // Pinch zoom clamps strictly to [0.36, 1.12]
+    director.scaleOverviewZoom(10);
+    expect(director.getOverviewState().zoom).toBeCloseTo(0.36, 3);
+    director.scaleOverviewZoom(0.1);
+    expect(director.getOverviewState().zoom).toBeCloseTo(1.12, 3);
+
+    // Double-tap preset toggles between zoomed inspection (0.48) and full-board reset (1.0, centered)
+    director.toggleOverviewZoomPreset();
+    expect(director.getOverviewState().zoom).toBeCloseTo(0.48, 3);
+    director.toggleOverviewZoomPreset();
+    expect(director.getOverviewState().zoom).toBeCloseTo(1.0, 3);
+    expect(director.getOverviewState().panX).toBe(0);
+    expect(director.getOverviewState().panZ).toBe(0);
+
+    director.panOverviewByPixels(100, 100, 873);
+    director.resetOverview();
+    expect(director.getOverviewState()).toEqual({ panX: 0, panZ: 0, zoom: 1.0 });
+  });
 });
+
 

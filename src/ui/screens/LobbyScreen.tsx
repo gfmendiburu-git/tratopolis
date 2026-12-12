@@ -166,7 +166,16 @@ export const LobbyScreen: React.FC<Props> = ({
                 className="preview-arrow preview-arrow-left"
                 onClick={() => stepCharacter(-1)}
               >
-                ‹
+                <svg width="46%" height="46%" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M15 5 L8 12 L15 19"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </button>
 
               <CharacterPreviewCanvas characterId={selectedCharId} />
@@ -177,7 +186,16 @@ export const LobbyScreen: React.FC<Props> = ({
                 className="preview-arrow preview-arrow-right"
                 onClick={() => stepCharacter(1)}
               >
-                ›
+                <svg width="46%" height="46%" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M9 5 L16 12 L9 19"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </button>
             </div>
 

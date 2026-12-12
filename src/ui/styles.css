@@ -366,6 +366,12 @@ input {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+.preview-canvas:active {
+  cursor: grabbing;
 }
 
 .preview-arrow {
@@ -419,6 +425,15 @@ input {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
+}
+
+.board-canvas.overview-interactive {
+  cursor: grab;
+}
+
+.board-canvas.overview-interactive:active {
+  cursor: grabbing;
 }
 
 .hud-header {

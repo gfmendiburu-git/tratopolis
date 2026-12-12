@@ -376,6 +376,31 @@ export class BoardSceneController {
 
   setOverviewMode(enabled: boolean): void {
     this.overviewMode = enabled;
+    this.cameraDirector.resetOverview();
+  }
+
+  beginOverviewDrag(): void {
+    if (!this.overviewMode) return;
+    this.cameraDirector.beginOverviewDrag();
+  }
+
+  panOverviewBy(dxPx: number, dyPx: number, viewportHeightPx: number): void {
+    if (!this.overviewMode) return;
+    this.cameraDirector.panOverviewByPixels(dxPx, dyPx, viewportHeightPx);
+  }
+
+  endOverviewDrag(): void {
+    this.cameraDirector.endOverviewDrag();
+  }
+
+  scaleOverviewZoom(pinchRatio: number): void {
+    if (!this.overviewMode) return;
+    this.cameraDirector.scaleOverviewZoom(pinchRatio);
+  }
+
+  toggleOverviewZoom(): void {
+    if (!this.overviewMode) return;
+    this.cameraDirector.toggleOverviewZoomPreset();
   }
 
   resize(width: number, height: number): void {
@@ -730,6 +755,7 @@ export class BoardSceneController {
     const frame = this.cameraDirector.update({
       dt,
       elapsedSec: this.elapsedSec,
+      aspect: this.camera.aspect,
       overviewMode: this.overviewMode,
       dice: this.activeDice
         ? {

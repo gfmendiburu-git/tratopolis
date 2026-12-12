@@ -26,6 +26,10 @@ export interface CameraDirectorFrame {
   roll: number;
 }
 
+const OVERVIEW_PAN_LIMIT = 12.2;
+const OVERVIEW_MIN_ZOOM = 0.36;
+const OVERVIEW_MAX_ZOOM = 1.12;
+
 /**
  * Computes the exact board outward normal from a forward tangent on our clockwise square track:
  * Bottom (-X) -> +Z | Left (-Z) -> -X | Top (+X) -> -Z | Right (+Z) -> +X
@@ -37,17 +41,42 @@ export function forwardToBoardOutward(forward: THREE.Vector3): THREE.Vector3 {
 }
 
 /**
+ * Computes the camera distance required to fit the entire 40-tile board (23.2u outer span)
+ * cleanly inside any viewport aspect ratio (including narrow 20:9 / 21:9 portrait phones).
+ */
+export function computeOverviewFitDistance(aspect: number, fovDeg = 40): number {
+  const safeAspect = Math.max(0.35, aspect);
+  const vHalfTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+  const hHalfTan = vHalfTan * safeAspect;
+  // 12.8 half-width = 11.6 board half-span + 1.2 breathing margin on both edges
+  const distForWidth = 12.8 / hHalfTan;
+  // Reserve headroom for top HUD and bottom action dock
+  const distForHeight = 14.2 / (vHalfTan * 0.72);
+  return Math.max(distForWidth, distForHeight);
+}
+
+/**
  * Cinematic mobile-portrait (FOV 40°) camera director for Tratópolis.
  *
  * Uses a track-aligned moving frame (`smoothForward` + `smoothOutward`) instead of board-center
  * radial vectors, mathematically guaranteeing the camera NEVER overtakes the character on straight
  * sides while framing the hero dramatically in 3/4 oblique perspective with silky corner arcs.
+ *
+ * In overview mode, dynamically fits the full 40-tile board on portrait screens and supports
+ * 1-finger touch panning with inertia, 2-finger pinch zoom, and double-tap zoom toggle.
  */
 export class CameraDirector {
   private camPos = new THREE.Vector3(15.5, 9.2, 16.0);
   private camLook = new THREE.Vector3(10.0, 0.65, 10.0);
   private smoothForward = new THREE.Vector3(-1, 0, 0);
   private smoothRoll = 0;
+
+  // Interactive overview pan & zoom state
+  private overviewPan = new THREE.Vector2(0, 0);
+  private overviewPanVel = new THREE.Vector2(0, 0);
+  private overviewDragging = false;
+  private overviewZoom = 1.0; // 1.0 = full 40-tile board fit; < 1.0 = closer street inspection
+  private lastAspect = 0.5;
 
   private shake = new THREE.Vector3();
   private shakeVel = new THREE.Vector3();
@@ -73,16 +102,90 @@ export class CameraDirector {
     this.shakeVel.x += dirSign * strength * 0.75;
   }
 
+  resetOverview(): void {
+    this.overviewPan.set(0, 0);
+    this.overviewPanVel.set(0, 0);
+    this.overviewDragging = false;
+    this.overviewZoom = 1.0;
+  }
+
+  beginOverviewDrag(): void {
+    this.overviewDragging = true;
+    this.overviewPanVel.set(0, 0);
+  }
+
+  panOverviewByPixels(dxPx: number, dyPx: number, viewportHeightPx: number): void {
+    const safeH = Math.max(200, viewportHeightPx);
+    const fitDist = computeOverviewFitDistance(this.lastAspect, 40) * this.overviewZoom;
+    // World height visible across screen height at current overview distance -> 1:1 finger tracking!
+    const visibleWorldH = 2 * fitDist * Math.tan(THREE.MathUtils.degToRad(20));
+    const unitsPerPx = visibleWorldH / safeH;
+
+    const deltaX = -dxPx * unitsPerPx;
+    const deltaZ = -dyPx * unitsPerPx * 1.15;
+
+    this.overviewPan.x = THREE.MathUtils.clamp(
+      this.overviewPan.x + deltaX,
+      -OVERVIEW_PAN_LIMIT,
+      OVERVIEW_PAN_LIMIT,
+    );
+    this.overviewPan.y = THREE.MathUtils.clamp(
+      this.overviewPan.y + deltaZ,
+      -OVERVIEW_PAN_LIMIT,
+      OVERVIEW_PAN_LIMIT,
+    );
+    this.overviewPanVel.set(
+      THREE.MathUtils.clamp(deltaX * 38, -28, 28),
+      THREE.MathUtils.clamp(deltaZ * 38, -28, 28),
+    );
+  }
+
+  endOverviewDrag(): void {
+    this.overviewDragging = false;
+  }
+
+  scaleOverviewZoom(pinchRatio: number): void {
+    if (!Number.isFinite(pinchRatio) || pinchRatio <= 0) return;
+    // Pinching fingers apart (pinchRatio > 1) zooms IN (smaller overviewZoom)
+    this.overviewZoom = THREE.MathUtils.clamp(
+      this.overviewZoom / pinchRatio,
+      OVERVIEW_MIN_ZOOM,
+      OVERVIEW_MAX_ZOOM,
+    );
+  }
+
+  toggleOverviewZoomPreset(): void {
+    if (this.overviewZoom > 0.72) {
+      this.overviewZoom = 0.48;
+    } else {
+      this.overviewZoom = 1.0;
+      this.overviewPan.set(0, 0);
+      this.overviewPanVel.set(0, 0);
+    }
+  }
+
+  getOverviewState(): { panX: number; panZ: number; zoom: number } {
+    return {
+      panX: this.overviewPan.x,
+      panZ: this.overviewPan.y,
+      zoom: this.overviewZoom,
+    };
+  }
+
   update(params: {
     dt: number;
     elapsedSec: number;
+    aspect?: number;
     overviewMode: boolean;
     dice: CameraDiceInput | null;
     travel: CameraTravelInput | null;
     buildFocus: { position: THREE.Vector3; outward: THREE.Vector3 } | null;
     rest: CameraRestInput;
   }): CameraDirectorFrame {
-    const { dt, elapsedSec, overviewMode, dice, travel, buildFocus, rest } = params;
+    const { dt, elapsedSec, aspect, overviewMode, dice, travel, buildFocus, rest } = params;
+    if (aspect && aspect > 0) {
+      this.lastAspect = aspect;
+    }
 
     if (!this.initialized) {
       this.snapToRest(rest);
@@ -95,10 +198,29 @@ export class CameraDirector {
     let lookRate = 6.0;
 
     if (overviewMode) {
-      desiredPos.set(0, 29.5, 21.5);
-      desiredLook.set(0, 0, 0.8);
-      posRate = 4.6;
-      lookRate = 5.4;
+      if (!this.overviewDragging && this.overviewPanVel.lengthSq() > 0.001) {
+        this.overviewPan.x = THREE.MathUtils.clamp(
+          this.overviewPan.x + this.overviewPanVel.x * dt,
+          -OVERVIEW_PAN_LIMIT,
+          OVERVIEW_PAN_LIMIT,
+        );
+        this.overviewPan.y = THREE.MathUtils.clamp(
+          this.overviewPan.y + this.overviewPanVel.y * dt,
+          -OVERVIEW_PAN_LIMIT,
+          OVERVIEW_PAN_LIMIT,
+        );
+        this.overviewPanVel.multiplyScalar(Math.exp(-8.0 * dt));
+      }
+
+      const baseDist = computeOverviewFitDistance(this.lastAspect, 40);
+      const effectiveDist = baseDist * this.overviewZoom;
+      const height = effectiveDist * 0.87;
+      const zOffset = effectiveDist * 0.46;
+
+      desiredLook.set(this.overviewPan.x, 0, this.overviewPan.y);
+      desiredPos.set(this.overviewPan.x, height, this.overviewPan.y + zOffset);
+      posRate = this.overviewDragging ? 18.0 : 6.2;
+      lookRate = this.overviewDragging ? 18.0 : 6.8;
     } else if (dice) {
       const mid = dice.die1Pos.clone().add(dice.die2Pos).multiplyScalar(0.5);
       const spread = dice.die1Pos.distanceTo(dice.die2Pos);

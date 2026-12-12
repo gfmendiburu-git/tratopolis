@@ -168,7 +168,7 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       skyUniforms.uTopColor.value.set('#38AFFF');
       skyUniforms.uMidColor.value.set('#96EBFF');
       skyUniforms.uHorizonColor.value.set('#FFF4DC');
-      scene.fog = new THREE.Fog('#D9F3FF', 48, 118);
+      scene.fog = new THREE.Fog('#D9F3FF', 98, 200);
       ambientLight.color.set('#FFFDF8');
       ambientLight.intensity = 0.56;
       hemiLight.color.set('#F2FAFF');
@@ -189,7 +189,7 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       skyUniforms.uTopColor.value.set('#6A47BA');
       skyUniforms.uMidColor.value.set('#FF87A5');
       skyUniforms.uHorizonColor.value.set('#FFD891');
-      scene.fog = new THREE.Fog('#F7B5AD', 44, 112);
+      scene.fog = new THREE.Fog('#F7B5AD', 95, 195);
       ambientLight.color.set('#FFE8DB');
       ambientLight.intensity = 0.52;
       hemiLight.color.set('#FFE3D0');
@@ -211,7 +211,7 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       skyUniforms.uTopColor.value.set('#18133A');
       skyUniforms.uMidColor.value.set('#31226A');
       skyUniforms.uHorizonColor.value.set('#5A3D9E');
-      scene.fog = new THREE.Fog('#302262', 46, 116);
+      scene.fog = new THREE.Fog('#302262', 95, 195);
       ambientLight.color.set('#A8BDFF');
       ambientLight.intensity = 0.54;
       hemiLight.color.set('#C4D6FF');
