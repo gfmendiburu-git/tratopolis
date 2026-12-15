@@ -45,6 +45,8 @@ export interface MoveAnimationRequest {
   backward: boolean;
   directToJail: boolean;
   style: MovementStyleId;
+  useFinalOffset?: boolean;
+  onTileReached?: (tileIndex: number) => void;
   onComplete?: () => void;
 }
 
@@ -61,11 +63,14 @@ interface CharacterVisualEntry {
 interface ActiveMoveAnimation {
   playerId: string;
   plan: CharacterMovementPlan;
+  endPos: THREE.Vector3;
   leadInRemaining: number;
   elapsed: number;
   traveledDistance: number;
   lastSamplePos: THREE.Vector3;
+  lastTileStepIdx: number;
   backward: boolean;
+  onTileReached?: (tileIndex: number) => void;
   onComplete?: () => void;
 }
 
@@ -608,11 +613,17 @@ export class BoardSceneController {
     this.diceGroup.visible = false;
 
     const startPos = entry.container.position.clone().setY(0.09);
+    const destTileCenter = this.layout[req.toTile].center.clone().setY(0.09);
+    const endPos =
+      req.useFinalOffset === false
+        ? destTileCenter
+        : entry.targetPos.clone().setY(0.09);
+
     const plan = buildCharacterMovementPlan({
       tileIndices,
       layout: this.layout,
       startPos,
-      endPos: entry.targetPos.clone().setY(0.09),
+      endPos,
       style: req.style,
       directToJail: req.directToJail,
     });
@@ -620,11 +631,14 @@ export class BoardSceneController {
     this.activeMove = {
       playerId: req.playerId,
       plan,
+      endPos,
       leadInRemaining: cameFromDice ? 0.22 : 0,
       elapsed: 0,
       traveledDistance: 0,
       lastSamplePos: startPos.clone(),
+      lastTileStepIdx: 0,
       backward: req.backward,
+      onTileReached: req.onTileReached,
       onComplete: req.onComplete,
     };
   }
@@ -717,9 +731,26 @@ export class BoardSceneController {
     entry.currentYaw += diff * Math.min(1, dt * 11);
     entry.container.rotation.y = entry.currentYaw;
 
+    // Notify tile crossings smoothly as the character reaches each tile along the path
+    const totalSteps = mv.plan.tileIndices.length - 1;
+    if (totalSteps > 0) {
+      const reachedIdx = Math.min(
+        totalSteps,
+        Math.floor(sample.progress * totalSteps + 0.15),
+      );
+      while (mv.lastTileStepIdx < reachedIdx) {
+        mv.lastTileStepIdx += 1;
+        mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
+      }
+    }
+
     if (mv.elapsed >= mv.plan.totalDuration) {
+      while (mv.lastTileStepIdx < totalSteps) {
+        mv.lastTileStepIdx += 1;
+        mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
+      }
       entry.currentTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
-      entry.container.position.copy(entry.targetPos);
+      entry.container.position.copy(mv.endPos);
       entry.container.scale.set(1, 1, 1);
       entry.instance.setAnimationState('idle');
       const cb = mv.onComplete;

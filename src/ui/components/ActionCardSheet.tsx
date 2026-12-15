@@ -9,7 +9,6 @@ interface Props {
   onBuy: () => void;
   onStartAuction: () => void;
   onChooseTax: (mode: 'fixed' | 'percent') => void;
-  onResolveCard: (choice?: 'pay_fine' | 'draw_luck') => void;
   onResolveMortgageTransfer: (tileIndex: number, unmortgageNow: boolean) => void;
   onExitGameOver: () => void;
 }
@@ -20,7 +19,6 @@ export const ActionCardSheet: React.FC<Props> = ({
   onBuy,
   onStartAuction,
   onChooseTax,
-  onResolveCard,
   onResolveMortgageTransfer,
   onExitGameOver,
 }) => {
@@ -153,71 +151,7 @@ export const ActionCardSheet: React.FC<Props> = ({
     );
   }
 
-  // 3. Luck / Community card reveal
-  if (state.phase === 'card_reveal' && state.pendingCard) {
-    const { card, deck } = state.pendingCard;
-    const isLuck = deck === 'luck';
-    return (
-      <div className="card-sheet-backdrop">
-        <div className="action-card">
-          <div
-            className="action-card-header"
-            style={{ background: isLuck ? '#F7B518' : '#24CAFA' }}
-          >
-            <CardEmblem kind={isLuck ? 'luck' : 'community'} size={46} />
-            <h3 className="action-card-title" style={{ fontSize: 'calc(36 * var(--u))' }}>
-              {isLuck ? 'SUERTE' : 'CAJA DE COMUNIDAD'}
-            </h3>
-          </div>
-          <div className="action-card-body">
-            <p
-              style={{
-                margin: 0,
-                fontWeight: 800,
-                fontSize: 'calc(28 * var(--u))',
-                lineHeight: 1.32,
-                color: 'var(--plum)',
-              }}
-            >
-              {card.text}
-            </p>
-
-            {card.action === 'choice_chance' ? (
-              <div className="choice-row choice-row-2">
-                <button
-                  type="button"
-                  disabled={!canAct}
-                  className="toy-btn toy-btn-coral"
-                  style={{ fontSize: 'calc(25 * var(--u))' }}
-                  onClick={() => onResolveCard('pay_fine')}
-                >
-                  Multa 10 €
-                </button>
-                <button
-                  type="button"
-                  disabled={!canAct}
-                  className="toy-btn toy-btn-gold"
-                  style={{ fontSize: 'calc(25 * var(--u))' }}
-                  onClick={() => onResolveCard('draw_luck')}
-                >
-                  Sacar Suerte
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={!canAct}
-                className="toy-btn toy-btn-purple"
-                onClick={() => onResolveCard()}
-              >
-                Continuar
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // 3. Luck / Community card reveal is handled seamlessly inside CardPackModal
 
   // 4. Inherited / Traded Mortgage Transfer Interest Choice
   if (state.phase === 'mortgage_transfer' && state.mortgageTransfers.length > 0) {

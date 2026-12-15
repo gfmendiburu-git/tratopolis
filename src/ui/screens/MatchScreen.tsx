@@ -10,10 +10,16 @@ import {
 import { BoardSceneController } from '../../scene';
 import { ActionCardSheet } from '../components/ActionCardSheet';
 import { AuctionModal } from '../components/AuctionModal';
+import { CardPackModal } from '../components/CardPackModal';
 import { DiceIcon, OverviewMapIcon } from '../components/Emblems';
 import { ManagementPanel } from '../components/ManagementPanel';
-import { RouletteModal } from '../components/RouletteModal';
 import { TradeComposerModal, TradeOfferReviewModal } from '../components/TradeModal';
+import {
+  applyCashEntriesToSnapshot,
+  buildPresentationPlan,
+  type ArrivalNotice,
+  type FloatingCashEntry,
+} from '../presentationSequence';
 
 interface Props {
   state: GameState;
@@ -26,17 +32,19 @@ interface Props {
   onLeave: () => void;
 }
 
-interface FloatingCashItem {
-  id: number;
-  amount: number;
-  label: string;
-}
-
 function formatRemainingTime(limitMinutes: number, elapsedSeconds: number): string {
   const totalSec = Math.max(0, limitMinutes * 60 - Math.floor(elapsedSeconds));
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function extractCashMap(gs: GameState): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const p of gs.players) {
+    map[p.id] = p.cash;
+  }
+  return map;
 }
 
 export const MatchScreen: React.FC<Props> = ({
@@ -57,8 +65,22 @@ export const MatchScreen: React.FC<Props> = ({
   const [mgmtOpen, setMgmtOpen] = useState(false);
   const [tradeFromPlayerId, setTradeFromPlayerId] = useState<string | null>(null);
   const [animating, setAnimating] = useState(false);
+  const [presentedState, setPresentedState] = useState<GameState>(state);
+  const [displayedCash, setDisplayedCash] = useState<Record<string, number>>(() => extractCashMap(state));
+  const [cashPulse, setCashPulse] = useState<Record<string, 'gain' | 'loss'>>({});
   const [diceToast, setDiceToast] = useState<{ d1: number; d2: number; sum: number; isDouble: boolean } | null>(null);
-  const [floatingCash, setFloatingCash] = useState<FloatingCashItem[]>([]);
+  const [arrivalNotice, setArrivalNotice] = useState<ArrivalNotice | null>(null);
+  const [floatingCash, setFloatingCash] = useState<FloatingCashEntry[]>([]);
+
+  const latestStateRef = useRef<GameState>(state);
+  latestStateRef.current = state;
+
+  const animatingRef = useRef<boolean>(false);
+  const sequenceTokenRef = useRef<number>(0);
+  const pendingTimersRef = useRef<Set<number>>(new Set());
+  const shownCashIdsRef = useRef<Set<number>>(new Set());
+  const displayedCashRef = useRef<Record<string, number>>(displayedCash);
+  displayedCashRef.current = displayedCash;
 
   const lastRollIdRef = useRef<number>(state.lastDice?.rollId ?? 0);
   const lastProcessedEventIdRef = useRef<number>(0);
@@ -66,6 +88,93 @@ export const MatchScreen: React.FC<Props> = ({
   const lastPinchDistRef = useRef<number | null>(null);
   const lastTapMsRef = useRef<number>(0);
   const pointerTravelRef = useRef<number>(0);
+
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    pendingTimersRef.current.add(id);
+    return id;
+  }, []);
+
+  const emitFloatingCash = useCallback(
+    (entries: FloatingCashEntry[]) => {
+      const fresh = entries.filter((item) => !shownCashIdsRef.current.has(item.id));
+      if (fresh.length === 0) return;
+      for (const item of fresh) {
+        shownCashIdsRef.current.add(item.id);
+      }
+      setFloatingCash((prev) => [...prev, ...fresh]);
+      scheduleTimer(() => {
+        const ids = new Set(fresh.map((a) => a.id));
+        setFloatingCash((prev) => prev.filter((item) => !ids.has(item.id)));
+      }, 1600);
+    },
+    [scheduleTimer],
+  );
+
+  // Clean up all timers on unmount
+  useEffect(() => {
+    const timers = pendingTimersRef.current;
+    return () => {
+      sequenceTokenRef.current += 1;
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  // Smoothly animate HUD cash numbers ONLY when presentedState commits (never prematurely during rolls!)
+  useEffect(() => {
+    const targetMap = extractCashMap(presentedState);
+    const startMap = { ...displayedCashRef.current };
+    const changed: Record<string, 'gain' | 'loss'> = {};
+    let anyChange = false;
+
+    for (const p of presentedState.players) {
+      const from = startMap[p.id] ?? p.cash;
+      const to = targetMap[p.id];
+      if (from !== to) {
+        anyChange = true;
+        changed[p.id] = to > from ? 'gain' : 'loss';
+      }
+    }
+
+    if (!anyChange) {
+      setDisplayedCash(targetMap);
+      return;
+    }
+
+    setCashPulse(changed);
+    const clearPulseId = window.setTimeout(() => setCashPulse({}), 650);
+
+    const startMs = performance.now();
+    const durationMs = 420;
+    let raf = 0;
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startMs) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next: Record<string, number> = {};
+      for (const p of presentedState.players) {
+        const from = startMap[p.id] ?? p.cash;
+        const to = targetMap[p.id];
+        next[p.id] = t >= 1 ? to : Math.round(from + (to - from) * eased);
+      }
+      setDisplayedCash(next);
+      if (t < 1) {
+        raf = requestAnimationFrame(step);
+      }
+    };
+    raf = requestAnimationFrame(step);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(clearPulseId);
+    };
+  }, [presentedState]);
 
   // Mount Three.js BoardSceneController once
   useEffect(() => {
@@ -106,7 +215,7 @@ export const MatchScreen: React.FC<Props> = ({
     return () => window.clearInterval(timer);
   }, [state.settings.timeLimitMinutes, state.phase, mode, localPlayerId, onDispatch]);
 
-  // Orchestrate 3D dice -> 3D character travel -> floating cash presentation
+  // Orchestrate 3D dice -> 3D character travel -> arrival HUD commit & floating cash (ZERO early spoilers!)
   useEffect(() => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
@@ -116,96 +225,127 @@ export const MatchScreen: React.FC<Props> = ({
       lastProcessedEventIdRef.current = freshEvents[freshEvents.length - 1].id;
     }
 
-    // Floating cash deltas (presentation-only)
-    const cashEvents = freshEvents.filter((e) => e.type === 'cash_delta' && typeof e.amount === 'number');
-    if (cashEvents.length > 0) {
-      const additions: FloatingCashItem[] = cashEvents.map((e) => ({
-        id: e.id,
-        amount: e.amount!,
-        label: e.amount! > 0 ? `+${e.amount} €` : `${e.amount} €`,
-      }));
-      setFloatingCash((prev) => [...prev, ...additions]);
-      window.setTimeout(() => {
-        const ids = new Set(additions.map((a) => a.id));
-        setFloatingCash((prev) => prev.filter((item) => !ids.has(item.id)));
-      }, 1500);
-    }
-
-    const moveEvent = freshEvents.find(
-      (e) =>
-        (e.type === 'player_moved' || e.type === 'sent_to_jail') &&
-        e.actorId !== undefined &&
-        e.fromTile !== undefined &&
-        e.toTile !== undefined,
-    );
-
-    const newRoll = state.lastDice && state.lastDice.rollId !== lastRollIdRef.current ? state.lastDice : null;
-
+    const newRoll =
+      state.lastDice && state.lastDice.rollId !== lastRollIdRef.current ? state.lastDice : null;
     if (newRoll) {
       lastRollIdRef.current = newRoll.rollId;
-      setOverview(false);
-      ctrl.setOverviewMode(false);
-      setAnimating(true);
-      ctrl.syncGameState(state, moveEvent?.actorId);
+    }
 
-      ctrl.playDiceRoll({
-        d1: newRoll.d1,
-        d2: newRoll.d2,
-        isDouble: newRoll.isDouble,
-        onSettled: () => {
-          setDiceToast({
-            d1: newRoll.d1,
-            d2: newRoll.d2,
-            sum: newRoll.sum,
-            isDouble: newRoll.isDouble,
-          });
-          window.setTimeout(() => {
-            setDiceToast(null);
-            if (moveEvent && moveEvent.actorId && moveEvent.fromTile !== undefined && moveEvent.toTile !== undefined) {
-              ctrl.playCharacterMove({
-                playerId: moveEvent.actorId,
-                fromTile: moveEvent.fromTile,
-                toTile: moveEvent.toTile,
-                backward: Boolean(moveEvent.backward),
-                directToJail: Boolean(moveEvent.directToJail),
-                style: state.settings.movementStyle,
-                onComplete: () => {
-                  ctrl.syncGameState(state);
-                  setAnimating(false);
-                },
-              });
-            } else {
-              ctrl.syncGameState(state);
-              setAnimating(false);
+    const plan = buildPresentationPlan(state, freshEvents, Boolean(newRoll));
+
+    // Background ticks (e.g. tick_time) while dice/movement are animating must NOT sync or spoil balances/position
+    if (animatingRef.current && !plan.hasDiceRoll && plan.moves.length === 0) {
+      return;
+    }
+
+    if (plan.hasDiceRoll || plan.moves.length > 0) {
+      const seqToken = ++sequenceTokenRef.current;
+      animatingRef.current = true;
+      setAnimating(true);
+      setOverview(false);
+      setArrivalNotice(null);
+      ctrl.setOverviewMode(false);
+
+      const firstMoverId = plan.moves[0]?.playerId;
+      ctrl.syncGameState(state, firstMoverId);
+
+      let passStartTriggered = false;
+      const triggerPassStart = () => {
+        if (passStartTriggered || plan.passStartCash.length === 0) return;
+        passStartTriggered = true;
+        setPresentedState((prev) => applyCashEntriesToSnapshot(prev, plan.passStartCash));
+        emitFloatingCash(plan.passStartCash);
+      };
+
+      const finishSequence = () => {
+        if (seqToken !== sequenceTokenRef.current) return;
+        const latest = latestStateRef.current;
+        ctrl.syncGameState(latest);
+        setPresentedState(latest);
+        if (!passStartTriggered && plan.passStartCash.length > 0) {
+          passStartTriggered = true;
+          emitFloatingCash(plan.passStartCash);
+        }
+        if (plan.arrivalCash.length > 0) {
+          emitFloatingCash(plan.arrivalCash);
+        }
+        if (plan.arrivalNotice) {
+          const notice = plan.arrivalNotice;
+          setArrivalNotice(notice);
+          scheduleTimer(() => {
+            setArrivalNotice((cur) => (cur?.id === notice.id ? null : cur));
+          }, 2500);
+        }
+        animatingRef.current = false;
+        setAnimating(false);
+      };
+
+      const runMoveChain = (idx: number) => {
+        if (seqToken !== sequenceTokenRef.current) return;
+        if (idx >= plan.moves.length) {
+          finishSequence();
+          return;
+        }
+        const step = plan.moves[idx];
+        const isLastStep = idx === plan.moves.length - 1;
+        ctrl.playCharacterMove({
+          playerId: step.playerId,
+          fromTile: step.fromTile,
+          toTile: step.toTile,
+          backward: step.backward,
+          directToJail: step.directToJail,
+          style: state.settings.movementStyle,
+          useFinalOffset: isLastStep,
+          onTileReached: (tileIdx) => {
+            if (seqToken !== sequenceTokenRef.current) return;
+            if (idx === 0 && tileIdx === 0) {
+              triggerPassStart();
             }
-          }, 760);
-        },
-      });
+          },
+          onComplete: () => {
+            if (seqToken !== sequenceTokenRef.current) return;
+            if (isLastStep) {
+              finishSequence();
+            } else {
+              scheduleTimer(() => runMoveChain(idx + 1), 280);
+            }
+          },
+        });
+      };
+
+      if (newRoll) {
+        ctrl.playDiceRoll({
+          d1: newRoll.d1,
+          d2: newRoll.d2,
+          isDouble: newRoll.isDouble,
+          onSettled: () => {
+            if (seqToken !== sequenceTokenRef.current) return;
+            setDiceToast({
+              d1: newRoll.d1,
+              d2: newRoll.d2,
+              sum: newRoll.sum,
+              isDouble: newRoll.isDouble,
+            });
+            scheduleTimer(() => {
+              if (seqToken !== sequenceTokenRef.current) return;
+              setDiceToast(null);
+              runMoveChain(0);
+            }, 760);
+          },
+        });
+      } else {
+        runMoveChain(0);
+      }
       return;
     }
 
-    if (moveEvent && moveEvent.actorId && moveEvent.fromTile !== undefined && moveEvent.toTile !== undefined) {
-      setOverview(false);
-      ctrl.setOverviewMode(false);
-      setAnimating(true);
-      ctrl.syncGameState(state, moveEvent.actorId);
-      ctrl.playCharacterMove({
-        playerId: moveEvent.actorId,
-        fromTile: moveEvent.fromTile,
-        toTile: moveEvent.toTile,
-        backward: Boolean(moveEvent.backward),
-        directToJail: Boolean(moveEvent.directToJail),
-        style: state.settings.movementStyle,
-        onComplete: () => {
-          ctrl.syncGameState(state);
-          setAnimating(false);
-        },
-      });
-      return;
-    }
-
+    // Immediate non-travel updates (buy property, build, mortgage, choose tax, cash card, end turn, etc.)
+    setPresentedState(state);
     ctrl.syncGameState(state);
-  }, [state, lastEvents]);
+    if (plan.arrivalCash.length > 0) {
+      emitFloatingCash(plan.arrivalCash);
+    }
+  }, [state, lastEvents, emitFloatingCash, scheduleTimer]);
 
   const toggleOverview = () => {
     setOverview((prev) => {
@@ -301,7 +441,8 @@ export const MatchScreen: React.FC<Props> = ({
     }
   }, [state.phase, state.pendingCard, mode, localPlayerId, onDispatch]);
 
-  const activeChar = resourceManager.getCharacterById(currentPlayer.characterId);
+  const hudPlayer = presentedState.players[presentedState.currentPlayerIndex] ?? currentPlayer;
+  const hudChar = resourceManager.getCharacterById(hudPlayer.characterId);
   const showModalOverlay =
     !animating &&
     (state.phase === 'buy_decision' ||
@@ -352,7 +493,7 @@ export const MatchScreen: React.FC<Props> = ({
         onWheel={handleBoardWheel}
       />
 
-      {/* Top HUD Header */}
+      {/* Top HUD Header (frozen during dice roll & character walk to prevent spoilers) */}
       <header className="hud-header">
         <div className="hud-top-row">
           <div
@@ -360,7 +501,7 @@ export const MatchScreen: React.FC<Props> = ({
               width: 'calc(56 * var(--u))',
               height: 'calc(56 * var(--u))',
               borderRadius: '50%',
-              background: activeChar.accent_color,
+              background: hudChar.accent_color,
               border: 'calc(4 * var(--u)) solid #FFFFFF',
               flexShrink: 0,
               display: 'flex',
@@ -372,14 +513,14 @@ export const MatchScreen: React.FC<Props> = ({
               textShadow: '0 2px 0 rgba(48,36,82,0.35)',
             }}
           >
-            {activeChar.display_name.charAt(0)}
+            {hudChar.display_name.charAt(0)}
           </div>
 
           <div className="hud-city-turn">
             <div className="hud-city-name">
               <span>{city.name}</span>
-              {state.settings.parkingPotEnabled && (
-                <span className="hud-pot-pill">Bote: {state.parkingPot} €</span>
+              {presentedState.settings.parkingPotEnabled && (
+                <span className="hud-pot-pill">Bote: {presentedState.parkingPot} €</span>
               )}
               {state.settings.timeLimitMinutes > 0 && (
                 <span className="hud-pot-pill" style={{ background: '#E9DBFF' }}>
@@ -388,7 +529,7 @@ export const MatchScreen: React.FC<Props> = ({
               )}
             </div>
             <div className="hud-turn-line">
-              Turno {state.turnNumber} · {currentPlayer.name}
+              Turno {presentedState.turnNumber} · {hudPlayer.name}
             </div>
           </div>
 
@@ -402,11 +543,13 @@ export const MatchScreen: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Separated readable balances */}
+        {/* Separated readable balances with smooth arrival transitions */}
         <div className="hud-balances-grid">
-          {state.players.map((p, idx) => {
+          {presentedState.players.map((p, idx) => {
             const pChar = resourceManager.getCharacterById(p.characterId);
-            const isTurn = idx === state.currentPlayerIndex && state.phase !== 'order_roll';
+            const isTurn = idx === presentedState.currentPlayerIndex && presentedState.phase !== 'order_roll';
+            const pulse = cashPulse[p.id];
+            const shownCash = displayedCash[p.id] ?? p.cash;
             return (
               <div
                 key={p.id}
@@ -424,7 +567,11 @@ export const MatchScreen: React.FC<Props> = ({
                   />
                   <span className="hud-player-name">{p.name}</span>
                 </span>
-                <span className="hud-player-cash">{p.cash} €</span>
+                <span
+                  className={`hud-player-cash ${pulse === 'gain' ? 'cash-gain' : pulse === 'loss' ? 'cash-loss' : ''}`}
+                >
+                  {shownCash} €
+                </span>
               </div>
             );
           })}
@@ -445,13 +592,24 @@ export const MatchScreen: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Floating Cash Deltas + Gold Coin Accent */}
+      {/* Arrival Outcome Banner (only shown after character reaches destination tile) */}
+      {arrivalNotice && !animating && !showModalOverlay && (
+        <div className={`arrival-notice-banner tone-${arrivalNotice.tone}`}>
+          <div className="arrival-notice-title">{arrivalNotice.title}</div>
+          <div className="arrival-notice-detail">{arrivalNotice.detail}</div>
+        </div>
+      )}
+
+      {/* Floating Cash Deltas + Gold Coin Accent (deferred until tile crossing / arrival) */}
       <div className="float-cash-layer">
-        {floatingCash.map((item) => (
+        {floatingCash.map((item, idx) => (
           <div
             key={item.id}
             className="float-cash-item"
-            style={{ color: item.amount >= 0 ? '#FFD34E' : '#FF7094' }}
+            style={{
+              color: item.amount >= 0 ? '#FFD34E' : '#FF7094',
+              top: `calc(34% + ${idx * 52} * var(--u))`,
+            }}
           >
             {item.amount >= 0 ? `🪙 ${item.label}` : item.label}
           </div>
@@ -550,14 +708,25 @@ export const MatchScreen: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 8-Sector Roulette (plays for ~2s before card_reveal) */}
-      {!animating && state.phase === 'card_roulette' && state.pendingCard && (
-        <RouletteModal
-          deck={state.pendingCard.deck}
-          targetCategory={state.pendingCard.rouletteCategory}
-          onSpinFinished={handleRouletteFinished}
-        />
-      )}
+      {/* Interactive Foil Booster Pack -> 3D Emerging & Flipping Card (Suerte & Comunidad) */}
+      {!animating &&
+        (state.phase === 'card_roulette' || state.phase === 'card_reveal') &&
+        state.pendingCard && (
+          <CardPackModal
+            key={`${state.pendingCard.deck}_${state.pendingCard.card.id}_${state.pendingCard.playerId}_${state.lastDice?.rollId ?? 0}`}
+            pendingCard={state.pendingCard}
+            phase={state.phase}
+            canAct={canLocalAct}
+            ownerName={
+              state.players.find((p) => p.id === state.pendingCard!.playerId)?.name ??
+              currentPlayer.name
+            }
+            onPackOpened={handleRouletteFinished}
+            onResolveCard={(choice) =>
+              activeActorId && onDispatch({ type: 'resolve_card', actorId: activeActorId, choice })
+            }
+          />
+        )}
 
       {/* Modular Action Card Bottom Sheets */}
       {!animating && (
@@ -568,9 +737,6 @@ export const MatchScreen: React.FC<Props> = ({
           onStartAuction={() => activeActorId && onDispatch({ type: 'start_auction', actorId: activeActorId })}
           onChooseTax={(modeChoice) =>
             activeActorId && onDispatch({ type: 'choose_tax', actorId: activeActorId, mode: modeChoice })
-          }
-          onResolveCard={(choice) =>
-            activeActorId && onDispatch({ type: 'resolve_card', actorId: activeActorId, choice })
           }
           onResolveMortgageTransfer={(tileIndex, unmortgageNow) =>
             activeActorId &&
