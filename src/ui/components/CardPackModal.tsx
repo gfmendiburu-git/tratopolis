@@ -12,7 +12,7 @@ interface Props {
   onResolveCard: (choice?: 'pay_fine' | 'draw_luck') => void;
 }
 
-type PackVisualStage = 'idle' | 'ripping' | 'emerging' | 'revealed';
+type PackVisualStage = 'idle' | 'charging' | 'ripping' | 'emerging' | 'flipping' | 'revealed';
 
 interface SparkleSpec {
   id: number;
@@ -44,15 +44,15 @@ const IDLE_SPARKLES: SparkleSpec[] = [
   { id: 8, x: 185, y: -10, size: 20, delay: 1.05, color: '#6CF0FF' },
 ];
 
-const BURST_PARTICLES: BurstParticle[] = Array.from({ length: 18 }, (_, i) => {
-  const angle = -Math.PI + (i / 17) * Math.PI * 1.15 - 0.08;
-  const dist = 145 + (i % 4) * 52;
+const BURST_PARTICLES: BurstParticle[] = Array.from({ length: 22 }, (_, i) => {
+  const angle = -Math.PI + (i / 21) * Math.PI * 1.18 - 0.09;
+  const dist = 155 + (i % 4) * 58;
   const palette = ['#FFD34E', '#24CAFA', '#FF4B78', '#FFFFFF', '#A855FF', '#2AD8A8'];
   const shapes: Array<'star' | 'dot' | 'pill'> = ['star', 'pill', 'dot'];
   return {
     id: i,
     dx: Math.cos(angle) * dist,
-    dy: Math.sin(angle) * dist - 45,
+    dy: Math.sin(angle) * dist - 55,
     rot: ((i * 53) % 240) - 120,
     size: 16 + (i % 3) * 8,
     color: palette[i % palette.length],
@@ -231,38 +231,57 @@ export const CardPackModal: React.FC<Props> = ({
   useEffect(() => clearTimers, [clearTimers]);
 
   const startOpenSequence = useCallback(
-    (direction: 1 | -1, notifyEngine: boolean) => {
+    (direction: 1 | -1, notifyEngine: boolean, fromSwipe = false) => {
       setVisualStage((cur) => {
         if (cur !== 'idle') return cur;
         setRipDirection(direction);
         setTearProgress(1);
         clearTimers();
 
-        const t1 = window.setTimeout(() => {
-          setVisualStage('emerging');
-        }, 230);
+        // Choreographed suspense arc:
+        // 1. charging: pack swells, trembles with escalating tension & glowing seam
+        // 2. ripping: top foil flap rips off + light explosion + particles burst out
+        // 3. emerging: card glides FACE-DOWN out of the open pack and hovers briefly in suspense
+        // 4. flipping: dramatic 3D 180deg flip with reveal flash
+        // 5. revealed: card settled face-up & interactive buttons fade in
+        const chargeMs = fromSwipe ? 380 : 640;
+        const ripMs = chargeMs + 480;
+        const flipMs = ripMs + 740;
+        const revealMs = flipMs + 720;
 
-        const t2 = window.setTimeout(() => {
+        const tRip = window.setTimeout(() => {
+          setVisualStage('ripping');
+        }, chargeMs);
+
+        const tEmerge = window.setTimeout(() => {
+          setVisualStage('emerging');
+        }, ripMs);
+
+        const tFlip = window.setTimeout(() => {
+          setVisualStage('flipping');
+        }, flipMs);
+
+        const tReveal = window.setTimeout(() => {
           setVisualStage('revealed');
           if (notifyEngine && !openedSentRef.current) {
             openedSentRef.current = true;
             onPackOpened();
           }
-        }, 820);
+        }, revealMs);
 
-        timersRef.current.push(t1, t2);
-        return 'ripping';
+        timersRef.current.push(tRip, tEmerge, tFlip, tReveal);
+        return 'charging';
       });
     },
     [clearTimers, onPackOpened],
   );
 
   // Remote LAN observer: when the active player opens the pack and host transitions phase -> card_reveal,
-  // play the same thrilling rip + flip sequence automatically!
+  // play the same dramatic suspense + rip + flip sequence automatically!
   useEffect(() => {
     if (phase === 'card_reveal' && visualStage === 'idle') {
       openedSentRef.current = true;
-      startOpenSequence(1, false);
+      startOpenSequence(1, false, false);
     }
   }, [phase, visualStage, startOpenSequence]);
 
@@ -292,7 +311,7 @@ export const CardPackModal: React.FC<Props> = ({
 
     if (progress >= 0.42) {
       pointerStateRef.current = null;
-      startOpenSequence(dx >= 0 ? 1 : -1, true);
+      startOpenSequence(dx >= 0 ? 1 : -1, true, true);
     }
   };
 
@@ -305,9 +324,9 @@ export const CardPackModal: React.FC<Props> = ({
     }
     if (!canOpenNow) return;
 
-    // Clean tap anywhere on pack or prompt opens immediately
+    // Clean tap anywhere on pack or prompt starts the full suspense buildup -> rip -> flip
     if (ptr.travel < 22) {
-      startOpenSequence(1, true);
+      startOpenSequence(1, true, false);
     } else {
       setTearProgress(0);
     }
@@ -329,15 +348,15 @@ export const CardPackModal: React.FC<Props> = ({
       <div className="pack-halo" aria-hidden="true" />
 
       {/* Top deck title */}
-      <div className={`pack-deck-banner ${visualStage === 'revealed' ? 'banner-settled' : ''}`}>
+      <div className={`pack-deck-banner ${visualStage === 'flipping' || visualStage === 'revealed' ? 'banner-settled' : ''}`}>
         <span className="display-title pack-deck-title">{packTitle}</span>
       </div>
 
       {/* Center Interactive Stage */}
       <div className="pack-center-stage">
-        {/* Ambient twinkling sparkles around sealed pack */}
-        {visualStage === 'idle' && (
-          <div className="pack-idle-sparkles" aria-hidden="true">
+        {/* Ambient twinkling sparkles around sealed / charging pack */}
+        {(visualStage === 'idle' || visualStage === 'charging') && (
+          <div className={`pack-idle-sparkles ${visualStage === 'charging' ? 'sparkles-charged' : ''}`} aria-hidden="true">
             {IDLE_SPARKLES.map((sp) => (
               <svg
                 key={sp.id}
@@ -361,7 +380,10 @@ export const CardPackModal: React.FC<Props> = ({
         )}
 
         {/* Burst particles + light flash on rip */}
-        {visualStage !== 'idle' && (
+        {(visualStage === 'ripping' ||
+          visualStage === 'emerging' ||
+          visualStage === 'flipping' ||
+          visualStage === 'revealed') && (
           <div className="pack-burst-layer" aria-hidden="true">
             <div className="pack-light-flash" />
             {BURST_PARTICLES.map((p) => (
@@ -382,25 +404,38 @@ export const CardPackModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Emerging & 3D Flipping Card */}
+        {/* Secondary triumphant flash right as the card flips face-up */}
+        {(visualStage === 'flipping' || visualStage === 'revealed') && (
+          <div className="pack-flip-flash" aria-hidden="true" />
+        )}
+
+        {/* Emerging (FACE-DOWN suspense!) -> 3D Flipping Card */}
         <div
           className={`pack-card-lift ${
             visualStage === 'emerging'
               ? 'card-emerging'
-              : visualStage === 'revealed'
-                ? 'card-revealed'
-                : 'card-hidden'
+              : visualStage === 'flipping'
+                ? 'card-flipping'
+                : visualStage === 'revealed'
+                  ? 'card-revealed'
+                  : 'card-hidden'
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className={`pack-card-3d ${visualStage === 'emerging' || visualStage === 'revealed' ? 'flipped' : ''}`}>
-            {/* Card Back (visible briefly as card rises out before 180deg flip) */}
+          <div
+            className={`pack-card-3d ${
+              visualStage === 'flipping' || visualStage === 'revealed' ? 'flipped' : ''
+            }`}
+          >
+            {/* Card Back (held prominently during emerging stage for maximum suspense!) */}
             <div className={`pack-card-face pack-card-back ${deckThemeClass}`}>
               <div className="pack-card-back-inner">
-                <CardEmblem kind={isLuck ? 'luck' : 'community'} size={78} />
-                <div className="display-title" style={{ fontSize: 'calc(34 * var(--u))', color: '#FFF4DC' }}>
+                <div className="pack-foil-sheen" />
+                <CardEmblem kind={isLuck ? 'luck' : 'community'} size={86} />
+                <div className="display-title" style={{ fontSize: 'calc(36 * var(--u))', color: '#FFF4DC' }}>
                   {isLuck ? 'SUERTE' : 'COMUNIDAD'}
                 </div>
+                <div className="pack-back-mystery">?</div>
               </div>
             </div>
 
@@ -478,9 +513,11 @@ export const CardPackModal: React.FC<Props> = ({
           className={`booster-pack ${deckThemeClass} ${
             visualStage === 'idle'
               ? 'pack-idle'
-              : visualStage === 'ripping'
-                ? 'pack-ripping'
-                : 'pack-dismissed'
+              : visualStage === 'charging'
+                ? 'pack-charging'
+                : visualStage === 'ripping'
+                  ? 'pack-ripping'
+                  : 'pack-dismissed'
           } ${tearProgress > 0.04 && visualStage === 'idle' ? 'pack-tearing' : ''}`}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={handlePointerDown}
@@ -490,13 +527,22 @@ export const CardPackModal: React.FC<Props> = ({
           onKeyDown={(e) => {
             if ((e.key === 'Enter' || e.key === ' ') && canOpenNow) {
               e.preventDefault();
-              startOpenSequence(1, true);
+              startOpenSequence(1, true, false);
             }
           }}
         >
-          {/* Top Rip-Off Foil Flap */}
+          {/* Top Rip-Off Foil Flap (stays sealed while charging, rips off on ripping!) */}
           <div
-            className={`pack-top-flap ${visualStage !== 'idle' ? (ripDirection > 0 ? 'ripped-right' : 'ripped-left') : ''}`}
+            className={`pack-top-flap ${
+              visualStage === 'ripping' ||
+              visualStage === 'emerging' ||
+              visualStage === 'flipping' ||
+              visualStage === 'revealed'
+                ? ripDirection > 0
+                  ? 'ripped-right'
+                  : 'ripped-left'
+                : ''
+            }`}
             style={
               visualStage === 'idle' && tearProgress > 0
                 ? {
@@ -516,9 +562,12 @@ export const CardPackModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Perforation Tear Seam + Interactive Tear Spark */}
+          {/* Perforation Tear Seam + Glowing Tension Beam */}
           <div className="pack-tear-seam" aria-hidden="true">
             <div className="pack-tear-dots" />
+            {(visualStage === 'charging' || visualStage === 'ripping') && (
+              <div className={`pack-seam-energy ${visualStage === 'ripping' ? 'seam-open' : ''}`} />
+            )}
             {visualStage === 'idle' && canOpenNow && (
               <div
                 className="pack-tear-spark"
@@ -553,15 +602,25 @@ export const CardPackModal: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Bottom Interactive Prompt (just like "Toca para Abrir" in reference!) */}
-      <div className={`pack-prompt-footer ${visualStage !== 'idle' ? 'hidden' : ''}`}>
-        {canOpenNow ? (
-          <>
-            <div className="pack-prompt-main">Toca o desliza para abrir</div>
-            <div className="pack-prompt-sub">Rasga el sobre por arriba o tócalo</div>
-          </>
+      {/* Bottom Interactive Prompt / Suspense Caption */}
+      <div
+        className={`pack-prompt-footer ${
+          visualStage === 'flipping' || visualStage === 'revealed' ? 'hidden' : ''
+        }`}
+      >
+        {visualStage === 'idle' ? (
+          canOpenNow ? (
+            <>
+              <div className="pack-prompt-main">Toca o desliza para abrir</div>
+              <div className="pack-prompt-sub">Rasga el sobre por arriba o tócalo</div>
+            </>
+          ) : (
+            <div className="pack-prompt-main">Esperando a {ownerName}…</div>
+          )
         ) : (
-          <div className="pack-prompt-main">Esperando a {ownerName}…</div>
+          <div className="pack-prompt-main pack-prompt-suspense">
+            {visualStage === 'charging' ? 'Abriendo sobre…' : '¿Qué tocará…?'}
+          </div>
         )}
       </div>
     </div>

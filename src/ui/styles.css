@@ -1050,6 +1050,20 @@ input {
   z-index: 3;
 }
 
+.pack-idle-sparkles.sparkles-charged .pack-sparkle-star {
+  animation-duration: 0.55s;
+  filter: drop-shadow(0 0 calc(14 * var(--u)) rgba(255, 240, 160, 1));
+}
+
+.stage-charging .pack-sunburst,
+.stage-ripping .pack-sunburst {
+  animation-duration: 4.5s;
+}
+
+.stage-charging .pack-halo {
+  animation: packHaloCharge 0.64s ease-in forwards;
+}
+
 .pack-sparkle-star {
   position: absolute;
   transform: translate(-50%, -50%) scale(0.4);
@@ -1067,7 +1081,7 @@ input {
   cursor: pointer;
   touch-action: none;
   filter: drop-shadow(0 calc(22 * var(--u)) calc(34 * var(--u)) rgba(10, 4, 28, 0.58));
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
 }
 
 .booster-pack.pack-idle {
@@ -1079,13 +1093,22 @@ input {
   transform: scale(1.03) rotate(-1.5deg);
 }
 
+.booster-pack.pack-charging {
+  animation: packChargeShake 0.64s cubic-bezier(0.35, 0, 0.65, 1) forwards;
+  filter: drop-shadow(0 0 calc(36 * var(--u)) rgba(255, 224, 118, 0.85));
+}
+
+.pack-theme-community .booster-pack.pack-charging {
+  filter: drop-shadow(0 0 calc(36 * var(--u)) rgba(186, 120, 255, 0.92));
+}
+
 .booster-pack.pack-ripping {
-  animation: packRipAnticipation 0.24s cubic-bezier(0.22, 1.35, 0.4, 1) forwards;
+  animation: packRipPop 0.44s cubic-bezier(0.22, 1.35, 0.4, 1) forwards;
 }
 
 .booster-pack.pack-dismissed {
   opacity: 0;
-  transform: translateY(calc(180 * var(--u))) scale(0.84) rotate(4deg);
+  transform: translateY(calc(200 * var(--u))) scale(0.82) rotate(4deg);
   pointer-events: none;
 }
 
@@ -1104,11 +1127,11 @@ input {
 }
 
 .pack-top-flap.ripped-right {
-  animation: flapFlyRight 0.48s cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
+  animation: flapFlyRight 0.56s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
 .pack-top-flap.ripped-left {
-  animation: flapFlyLeft 0.48s cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
+  animation: flapFlyLeft 0.56s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
 .pack-flap-strip {
@@ -1162,6 +1185,28 @@ input {
   );
   border-radius: calc(4 * var(--u));
   opacity: 0.72;
+}
+
+/* Escalating light crack glowing across the perforation seam before bursting open */
+.pack-seam-energy {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 50%;
+  height: calc(12 * var(--u));
+  transform: translateY(-50%) scaleX(0.12);
+  border-radius: calc(10 * var(--u));
+  background: linear-gradient(90deg, transparent, #FFF8C4 20%, #FFFFFF 50%, #FFF8C4 80%, transparent);
+  box-shadow:
+    0 0 calc(18 * var(--u)) #FFFFFF,
+    0 0 calc(36 * var(--u)) #FFD34E;
+  animation: seamEnergyCharge 0.62s ease-in forwards;
+}
+
+.pack-seam-energy.seam-open {
+  height: calc(30 * var(--u));
+  transform: translateY(-50%) scaleX(1.15);
+  animation: seamEnergyFlare 0.45s ease-out forwards;
 }
 
 .pack-tear-spark {
@@ -1293,18 +1338,39 @@ input {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: calc(440 * var(--u));
-  height: calc(440 * var(--u));
+  width: calc(480 * var(--u));
+  height: calc(480 * var(--u));
   transform: translate(-50%, -50%) scale(0.2);
   border-radius: 50%;
   background: radial-gradient(
     circle,
     #FFFFFF 0%,
-    rgba(255, 232, 128, 0.9) 34%,
-    rgba(36, 202, 250, 0.35) 60%,
+    rgba(255, 232, 128, 0.92) 34%,
+    rgba(36, 202, 250, 0.38) 60%,
     transparent 76%
   );
-  animation: packLightBurst 0.58s ease-out forwards;
+  animation: packLightBurst 0.68s ease-out forwards;
+}
+
+.pack-flip-flash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(640 * var(--u));
+  height: calc(640 * var(--u));
+  transform: translate(-50%, -50%) scale(0.3);
+  border-radius: 50%;
+  z-index: 8;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(255, 211, 78, 0.72) 34%,
+    rgba(139, 45, 245, 0.25) 58%,
+    transparent 76%
+  );
+  animation: packFlipBurst 0.7s ease-out 0.12s forwards;
+  opacity: 0;
 }
 
 .pack-burst-particle {
@@ -1317,7 +1383,7 @@ input {
   margin-top: calc(var(--p-size) * -0.5);
   background: var(--p-color);
   border-radius: 50%;
-  animation: packParticleFly 0.85s cubic-bezier(0.16, 0.88, 0.28, 1) forwards;
+  animation: packParticleFly 0.95s cubic-bezier(0.16, 0.88, 0.28, 1) forwards;
 }
 
 .pack-burst-particle.shape-pill {
@@ -1339,7 +1405,7 @@ input {
   border-radius: 0;
 }
 
-/* 3D Emerging & Flipping Card */
+/* 3D Emerging (Face-Down Suspense) -> Flipping Card */
 .pack-card-lift {
   position: absolute;
   left: 50%;
@@ -1348,17 +1414,27 @@ input {
   z-index: 9;
   perspective: 1400px;
   transition:
-    transform 0.56s cubic-bezier(0.2, 1.12, 0.34, 1),
-    opacity 0.28s ease;
+    transform 0.62s cubic-bezier(0.18, 1.08, 0.32, 1),
+    opacity 0.32s ease;
 }
 
 .pack-card-lift.card-hidden {
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, calc(-40% + 48 * var(--u))) scale(0.52);
+  transform: translate(-50%, calc(-38% + 76 * var(--u))) scale(0.46);
 }
 
-.pack-card-lift.card-emerging,
+.pack-card-lift.card-emerging {
+  opacity: 1;
+  transform: translate(-50%, -52%) scale(0.92);
+  animation: cardSuspenseHover 0.74s ease-in-out forwards;
+}
+
+.pack-card-lift.card-flipping {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.04);
+}
+
 .pack-card-lift.card-revealed {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
@@ -1369,7 +1445,7 @@ input {
   width: 100%;
   transform-style: preserve-3d;
   transform: rotateY(180deg);
-  transition: transform 0.62s cubic-bezier(0.22, 1.12, 0.36, 1) 0.1s;
+  transition: transform 0.68s cubic-bezier(0.22, 1.16, 0.34, 1);
 }
 
 .pack-card-3d.flipped {
@@ -1401,16 +1477,33 @@ input {
 }
 
 .pack-card-back-inner {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   height: 100%;
   border-radius: calc(22 * var(--u));
-  border: calc(4 * var(--u)) dashed rgba(255, 255, 255, 0.65);
+  border: calc(4 * var(--u)) dashed rgba(255, 255, 255, 0.7);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(16 * var(--u));
+  gap: calc(14 * var(--u));
   background: rgba(48, 36, 82, 0.22);
+}
+
+.pack-back-mystery {
+  width: calc(64 * var(--u));
+  height: calc(64 * var(--u));
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  border: calc(3 * var(--u)) solid rgba(255, 255, 255, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: calc(40 * var(--u));
+  color: #FFF4DC;
+  text-shadow: 0 calc(3 * var(--u)) 0 rgba(48, 36, 82, 0.45);
 }
 
 .pack-card-front {
@@ -1445,7 +1538,7 @@ input {
 .pack-card-actions {
   opacity: 0;
   transform: translateY(calc(14 * var(--u)));
-  transition: opacity 0.28s ease, transform 0.28s ease;
+  transition: opacity 0.3s ease, transform 0.3s ease;
 }
 
 .pack-card-actions.visible {
@@ -1453,7 +1546,7 @@ input {
   transform: translateY(0);
 }
 
-/* Bottom prompt ("Toca o desliza para abrir") */
+/* Bottom prompt ("Toca o desliza para abrir" / "¿Qué tocará…?") */
 .pack-prompt-footer {
   position: relative;
   z-index: 6;
@@ -1479,6 +1572,12 @@ input {
   animation: promptPulse 1.6s ease-in-out infinite;
 }
 
+.pack-prompt-suspense {
+  color: #FFD34E;
+  font-size: calc(40 * var(--u));
+  animation: promptPulse 0.65s ease-in-out infinite;
+}
+
 .pack-prompt-sub {
   font-weight: 800;
   font-size: calc(22 * var(--u));
@@ -1496,25 +1595,60 @@ input {
   50% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
 }
 
+@keyframes packHaloCharge {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(1.48); opacity: 1; }
+}
+
 @keyframes packFloatIdle {
   0%, 100% { transform: translateY(0) rotate(-2deg); }
   50% { transform: translateY(calc(-14 * var(--u))) rotate(2deg); }
 }
 
-@keyframes packRipAnticipation {
-  0% { transform: scale(1, 1); }
-  45% { transform: scale(1.07, 0.92); }
-  100% { transform: scale(1.02, 1.03); }
+@keyframes packChargeShake {
+  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
+  12%  { transform: translate(calc(-4 * var(--u)), calc(1 * var(--u))) rotate(-2deg) scale(1.02); }
+  25%  { transform: translate(calc(5 * var(--u)), calc(-2 * var(--u))) rotate(2.4deg) scale(1.04); }
+  38%  { transform: translate(calc(-6 * var(--u)), calc(2 * var(--u))) rotate(-3deg) scale(1.06); }
+  52%  { transform: translate(calc(7 * var(--u)), calc(-2 * var(--u))) rotate(3.4deg) scale(1.08); }
+  66%  { transform: translate(calc(-8 * var(--u)), calc(3 * var(--u))) rotate(-4deg) scale(1.1); }
+  78%  { transform: translate(calc(8 * var(--u)), calc(-3 * var(--u))) rotate(4.2deg) scale(1.12); }
+  90%  { transform: translate(calc(-4 * var(--u)), calc(4 * var(--u))) rotate(-2deg) scale(1.14, 0.92); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1.16, 0.90); }
+}
+
+@keyframes packRipPop {
+  0%   { transform: scale(1.16, 0.90); }
+  38%  { transform: scale(0.96, 1.08) translateY(calc(-10 * var(--u))); }
+  100% { transform: scale(1.02, 1.0) translateY(0); }
+}
+
+@keyframes seamEnergyCharge {
+  0%   { opacity: 0.15; transform: translateY(-50%) scaleX(0.15); }
+  65%  { opacity: 0.85; transform: translateY(-50%) scaleX(0.88); }
+  100% { opacity: 1; transform: translateY(-50%) scaleX(1.06); }
+}
+
+@keyframes seamEnergyFlare {
+  0%   { opacity: 1; transform: translateY(-50%) scaleX(1.08) scaleY(1.2); }
+  100% { opacity: 0; transform: translateY(-50%) scaleX(1.45) scaleY(2.4); }
+}
+
+@keyframes cardSuspenseHover {
+  0%   { transform: translate(-50%, calc(-38% + 60 * var(--u))) scale(0.55) rotate(-3deg); }
+  58%  { transform: translate(-50%, -53%) scale(0.95) rotate(1.5deg); }
+  82%  { transform: translate(-50%, -51%) scale(0.98) rotate(-1deg); }
+  100% { transform: translate(-50%, -52%) scale(1.0) rotate(0deg); }
 }
 
 @keyframes flapFlyRight {
   0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  100% { transform: translate(calc(150 * var(--u)), calc(-160 * var(--u))) rotate(28deg); opacity: 0; }
+  100% { transform: translate(calc(165 * var(--u)), calc(-185 * var(--u))) rotate(32deg); opacity: 0; }
 }
 
 @keyframes flapFlyLeft {
   0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
-  100% { transform: translate(calc(-150 * var(--u)), calc(-160 * var(--u))) rotate(-28deg); opacity: 0; }
+  100% { transform: translate(calc(-165 * var(--u)), calc(-185 * var(--u))) rotate(-32deg); opacity: 0; }
 }
 
 @keyframes foilSheenSweep {
@@ -1533,9 +1667,15 @@ input {
 }
 
 @keyframes packLightBurst {
-  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.18); }
-  40% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.15); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+  0% { opacity: 0.98; transform: translate(-50%, -50%) scale(0.18); }
+  40% { opacity: 0.94; transform: translate(-50%, -50%) scale(1.18); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.62); }
+}
+
+@keyframes packFlipBurst {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.28); }
+  35% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.52); }
 }
 
 @keyframes packParticleFly {
@@ -1548,4 +1688,5 @@ input {
   0%, 100% { transform: scale(1); opacity: 0.95; }
   50% { transform: scale(1.05); opacity: 1; }
 }
+
 
