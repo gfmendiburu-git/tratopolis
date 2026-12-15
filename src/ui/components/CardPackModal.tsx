@@ -246,8 +246,8 @@ export const CardPackModal: React.FC<Props> = ({
         // 5. revealed: card settled face-up & interactive buttons fade in
         const chargeMs = fromSwipe ? 380 : 640;
         const ripMs = chargeMs + 480;
-        const flipMs = ripMs + 740;
-        const revealMs = flipMs + 720;
+        const flipMs = ripMs + 1450;
+        const revealMs = flipMs + 980;
 
         const tRip = window.setTimeout(() => {
           setVisualStage('ripping');

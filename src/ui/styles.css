@@ -1369,7 +1369,7 @@ input {
     rgba(139, 45, 245, 0.25) 58%,
     transparent 76%
   );
-  animation: packFlipBurst 0.7s ease-out 0.12s forwards;
+  animation: packFlipBurst 0.85s ease-out 0.34s forwards;
   opacity: 0;
 }
 
@@ -1426,8 +1426,8 @@ input {
 
 .pack-card-lift.card-emerging {
   opacity: 1;
-  transform: translate(-50%, -52%) scale(0.92);
-  animation: cardSuspenseHover 0.74s ease-in-out forwards;
+  transform: translate(-50%, -52%) scale(0.96);
+  animation: cardSuspenseHover 1.45s ease-in-out forwards;
 }
 
 .pack-card-lift.card-flipping {
@@ -1445,7 +1445,7 @@ input {
   width: 100%;
   transform-style: preserve-3d;
   transform: rotateY(180deg);
-  transition: transform 0.68s cubic-bezier(0.22, 1.16, 0.34, 1);
+  transition: transform 0.95s cubic-bezier(0.28, 0.04, 0.22, 1.12);
 }
 
 .pack-card-3d.flipped {
@@ -1504,6 +1504,7 @@ input {
   font-size: calc(40 * var(--u));
   color: #FFF4DC;
   text-shadow: 0 calc(3 * var(--u)) 0 rgba(48, 36, 82, 0.45);
+  animation: promptPulse 0.68s ease-in-out infinite;
 }
 
 .pack-card-front {
@@ -1636,9 +1637,11 @@ input {
 
 @keyframes cardSuspenseHover {
   0%   { transform: translate(-50%, calc(-38% + 60 * var(--u))) scale(0.55) rotate(-3deg); }
-  58%  { transform: translate(-50%, -53%) scale(0.95) rotate(1.5deg); }
-  82%  { transform: translate(-50%, -51%) scale(0.98) rotate(-1deg); }
-  100% { transform: translate(-50%, -52%) scale(1.0) rotate(0deg); }
+  36%  { transform: translate(-50%, -53%) scale(0.96) rotate(1.8deg); }
+  56%  { transform: translate(-50%, -50%) scale(0.99) rotate(-1.6deg); }
+  78%  { transform: translate(-50%, -53%) scale(1.01) rotate(1.2deg); }
+  92%  { transform: translate(-50%, -51%) scale(1.02) rotate(-0.8deg); }
+  100% { transform: translate(-50%, -52%) scale(1.03) rotate(0deg); }
 }
 
 @keyframes flapFlyRight {
