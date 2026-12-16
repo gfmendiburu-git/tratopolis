@@ -4,9 +4,18 @@ import { PALETTE, type AtmosphereId, type MovementStyleId } from '../data/palett
 import type { NormalizedCityData, TileDefinition } from '../data/types';
 import type { GameState } from '../engine';
 import {
+  playDiceImpactSfx,
+  playDiceSettledSfx,
+  playDiceThrowSfx,
+  playFootstepSfx,
+  playJumpLandSfx,
+  playJumpTakeoffSfx,
+} from '../audio/sfx';
+import {
   createToyDieMesh,
   resourceManager,
   toyMaterial,
+  type AnimationClipState,
   type LoadedCharacterInstance,
 } from '../assets';
 import { createAtmosphereRig, type AtmosphereRig } from './atmosphere';
@@ -72,6 +81,9 @@ interface ActiveMoveAnimation {
   traveledDistance: number;
   lastSamplePos: THREE.Vector3;
   lastTileStepIdx: number;
+  lastAnimState: AnimationClipState;
+  stepAccumulator: number;
+  stepCounter: number;
   backward: boolean;
   onTileReached?: (tileIndex: number) => void;
   onComplete?: () => void;
@@ -79,6 +91,7 @@ interface ActiveMoveAnimation {
 
 interface ActiveDiceAnimation {
   trajectory: DiceRollTrajectory;
+  isDouble: boolean;
   elapsed: number;
   holdElapsed: number;
   settledCalled: boolean;
@@ -207,6 +220,7 @@ export class BoardSceneController {
 
   private activeDice: ActiveDiceAnimation | null = null;
   private activeMove: ActiveMoveAnimation | null = null;
+  private deferredMovePlayerId: string | null = null;
   private buildFocusTimer = 0;
   private buildFocusPos = new THREE.Vector3();
   private buildFocusOutward = new THREE.Vector3(0, 0, 1);
@@ -423,6 +437,7 @@ export class BoardSceneController {
     this.atmosphere.applyAtmosphere(state.settings.atmosphere);
     const activePlayer = state.players[state.currentPlayerIndex];
     this.activePlayerId = activePlayer?.id ?? null;
+    this.deferredMovePlayerId = skipMovedPlayerId ?? null;
 
     // 1. Sync characters
     const occupantsByTile = new Map<number, string[]>();
@@ -574,6 +589,7 @@ export class BoardSceneController {
     const trajectory = buildDiceTrajectory(req.d1, req.d2, variant);
     this.activeDice = {
       trajectory,
+      isDouble: req.isDouble,
       elapsed: 0,
       holdElapsed: 0,
       settledCalled: false,
@@ -582,9 +598,13 @@ export class BoardSceneController {
     };
     this.diceGroup.visible = true;
     this.updateDiceMeshes(0);
+    playDiceThrowSfx();
   }
 
   playCharacterMove(req: MoveAnimationRequest): void {
+    if (this.deferredMovePlayerId === req.playerId) {
+      this.deferredMovePlayerId = null;
+    }
     const entry = this.characters.get(req.playerId);
     if (!entry) {
       req.onComplete?.();
@@ -622,7 +642,14 @@ export class BoardSceneController {
     this.activeDice = null;
     this.diceGroup.visible = false;
 
-    const startPos = entry.container.position.clone().setY(0.09);
+    const fromCenter = this.layout[req.fromTile].center.clone().setY(0.09);
+    const curPos = entry.container.position.clone().setY(0.09);
+    // Guard: ensure move ALWAYS starts from fromTile (never drifting from a future tile!)
+    const startPos = curPos.distanceTo(fromCenter) <= 1.15 ? curPos : fromCenter;
+    entry.container.position.copy(startPos);
+    entry.restPos.copy(startPos);
+    entry.sidestepOffset.set(0, 0, 0);
+
     const destTileCenter = this.layout[req.toTile].center.clone().setY(0.09);
     const endPos =
       req.useFinalOffset === false
@@ -647,6 +674,9 @@ export class BoardSceneController {
       traveledDistance: 0,
       lastSamplePos: startPos.clone(),
       lastTileStepIdx: 0,
+      lastAnimState: 'idle',
+      stepAccumulator: 0.14,
+      stepCounter: 0,
       backward: req.backward,
       onTileReached: req.onTileReached,
       onComplete: req.onComplete,
@@ -733,6 +763,24 @@ export class BoardSceneController {
     entry.container.position.set(sample.position.x, 0.09 + sample.hopY, sample.position.z);
     entry.container.scale.set(sample.scaleXZ, sample.scaleY, sample.scaleXZ);
 
+    // Synced procedural footsteps, jump takeoffs, and jump landings
+    if (sample.animState === 'jump' && mv.lastAnimState !== 'jump') {
+      playJumpTakeoffSfx();
+      mv.stepAccumulator = 0;
+    } else if (mv.lastAnimState === 'jump' && sample.animState !== 'jump') {
+      playJumpLandSfx();
+      mv.stepAccumulator = 0;
+    } else if (sample.animState === 'walk' || sample.animState === 'run') {
+      mv.stepAccumulator += dt;
+      const strideSec = sample.animState === 'run' ? 0.21 : 0.31;
+      if (mv.stepAccumulator >= strideSec) {
+        mv.stepAccumulator -= strideSec;
+        mv.stepCounter += 1;
+        playFootstepSfx(sample.animState === 'run', mv.stepCounter);
+      }
+    }
+    mv.lastAnimState = sample.animState;
+
     // Progressive shortest-angle yaw rotation (smooth corner turning, no sudden snapping)
     const targetYaw = Math.atan2(sample.direction.x, sample.direction.z);
     let diff = targetYaw - entry.currentYaw;
@@ -755,6 +803,9 @@ export class BoardSceneController {
     }
 
     if (mv.elapsed >= mv.plan.totalDuration) {
+      if (mv.lastAnimState === 'jump') {
+        playJumpLandSfx();
+      }
       while (mv.lastTileStepIdx < totalSteps) {
         mv.lastTileStepIdx += 1;
         mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
@@ -791,13 +842,21 @@ export class BoardSceneController {
     const yawAlpha = 1 - Math.exp(-10.0 * dt);
 
     for (const entry of this.characters.values()) {
-      if (!entry.container.visible || entry.playerId === moverId) continue;
+      if (
+        !entry.container.visible ||
+        entry.playerId === moverId ||
+        entry.playerId === this.deferredMovePlayerId
+      ) {
+        continue;
+      }
 
       const tile = this.layout[entry.currentTile];
       if (!tile) continue;
 
-      // Smoothly converge home restPos toward targetPos (e.g. when sharing/leaving a tile)
-      entry.restPos.lerp(entry.targetPos, restAlpha);
+      // Only shift home restPos toward targetPos once no move is queued behind dice
+      if (this.deferredMovePlayerId === null) {
+        entry.restPos.lerp(entry.targetPos, restAlpha);
+      }
 
       // Compute lateral yield offset when an active mover passes nearby
       const yieldInfo = moverPos
@@ -883,10 +942,13 @@ export class BoardSceneController {
       const t = this.activeDice.elapsed;
       this.updateDiceMeshes(t);
 
-      // Fire impact rings & micro camera impulse
+      // Fire impact SFX, contact rings, & micro camera impulse
       this.activeDice.trajectory.impacts.forEach((imp, idx) => {
         if (!this.activeDice!.triggeredImpacts.has(idx) && t >= imp.t) {
           this.activeDice!.triggeredImpacts.add(idx);
+          if (imp.strength > 0.08) {
+            playDiceImpactSfx(imp.strength, idx);
+          }
           if (imp.strength > 0.25) {
             this.spawnImpactRing(imp.position, imp.strength);
             this.cameraDirector.addImpactImpulse(imp.strength, idx % 2 === 0 ? 1 : -1);
@@ -898,6 +960,7 @@ export class BoardSceneController {
         this.activeDice.holdElapsed += dt;
         if (!this.activeDice.settledCalled) {
           this.activeDice.settledCalled = true;
+          playDiceSettledSfx(this.activeDice.isDouble);
           this.activeDice.onSettled?.();
         }
         // Hold dice slightly past MatchScreen's 760ms toast so handoff into playCharacterMove has zero gap

@@ -7,6 +7,7 @@ import {
   type GameEvent,
   type GameState,
 } from '../../engine';
+import { unlockAudio } from '../../audio/sfx';
 import { BoardSceneController } from '../../scene';
 import { ActionCardSheet } from '../components/ActionCardSheet';
 import { AuctionModal } from '../components/AuctionModal';
@@ -482,7 +483,7 @@ export const MatchScreen: React.FC<Props> = ({
   }, [animating, overview, state.phase, state.orderRoll, state.debt, state.players, expectedActors, currentPlayer, canLocalAct]);
 
   return (
-    <div className="match-root">
+    <div className="match-root" onPointerDownCapture={unlockAudio}>
       <canvas
         ref={canvasRef}
         className={`board-canvas ${overview ? 'overview-interactive' : ''}`}
