@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { resourceManager } from './assets';
 import type { MatchSettings } from './engine';
-import { GameSessionManager, type SessionSnapshot } from './net';
+import {
+  GameSessionManager,
+  type OfflinePlayerSlotConfig,
+  type SessionSnapshot,
+} from './net';
 import { initImmersiveDisplay } from './platform/display';
+import { loadSavedOfflineMatch, type SavedOfflineMatch } from './storage/offlineSave';
 import { CreateMatchScreen } from './ui/screens/CreateMatchScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { JoinMatchScreen } from './ui/screens/JoinMatchScreen';
@@ -15,6 +20,9 @@ export const App: React.FC = () => {
   const session = useMemo(() => new GameSessionManager(), []);
   const [snap, setSnap] = useState<SessionSnapshot>(() => session.getSnapshot());
   const [route, setRoute] = useState<ScreenRoute>('home');
+  const [savedOffline, setSavedOffline] = useState<SavedOfflineMatch | null>(() =>
+    loadSavedOfflineMatch(),
+  );
 
   useEffect(() => {
     const unsub = session.subscribe(setSnap);
@@ -35,6 +43,7 @@ export const App: React.FC = () => {
 
   const handleLeaveToHome = () => {
     void session.leaveSession();
+    setSavedOffline(loadSavedOfflineMatch());
     setRoute('home');
   };
 
@@ -93,14 +102,22 @@ export const App: React.FC = () => {
     );
   }
 
-  // Create Offline 2-Player Test Match
+  // Create Offline Match (2-4 players, Human / Bot AI)
   if (route === 'create_offline') {
     return (
       <CreateMatchScreen
         offlineMode
         onBack={() => setRoute('home')}
-        onSubmit={(p1Name: string, settings: MatchSettings, p2Name?: string) => {
-          session.startOfflineLobby(settings, p1Name, p2Name ?? 'Jugador 2');
+        onSubmit={(
+          p1Name: string,
+          settings: MatchSettings,
+          offlineSlots?: OfflinePlayerSlotConfig[],
+        ) => {
+          if (offlineSlots && offlineSlots.length >= 2) {
+            session.startOfflineLobbyCustom(settings, offlineSlots);
+          } else {
+            session.startOfflineLobby(settings, p1Name, 'Jugador 2');
+          }
         }}
       />
     );
@@ -132,6 +149,14 @@ export const App: React.FC = () => {
 
   return (
     <HomeScreen
+      savedMatch={savedOffline}
+      onResumeOffline={
+        savedOffline
+          ? () => {
+              session.resumeOfflineMatch(savedOffline.gameState);
+            }
+          : undefined
+      }
       onCreateMatch={() => setRoute('create_lan')}
       onJoinMatch={() => setRoute('join_lan')}
       onOfflineTest={() => setRoute('create_offline')}

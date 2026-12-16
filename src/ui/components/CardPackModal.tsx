@@ -7,6 +7,7 @@ import {
   playPackRipSfx,
   playSuspenseHeartbeatSfx,
 } from '../packSound';
+import { triggerHaptic } from '../../audio/haptics';
 import { CardEmblem } from './Emblems';
 
 interface Props {
@@ -244,6 +245,7 @@ export const CardPackModal: React.FC<Props> = ({
     }, 150);
     const tReveal = window.setTimeout(() => {
       setVisualStage('revealed');
+      triggerHaptic('success');
       if (notifyEngineRef.current && !openedSentRef.current) {
         openedSentRef.current = true;
         onPackOpened();
@@ -274,6 +276,7 @@ export const CardPackModal: React.FC<Props> = ({
         const tRip = window.setTimeout(() => {
           setVisualStage('ripping');
           playPackRipSfx();
+          triggerHaptic('rip');
         }, chargeMs);
 
         const tEmerge = window.setTimeout(() => {
@@ -283,11 +286,13 @@ export const CardPackModal: React.FC<Props> = ({
         const tHb1 = window.setTimeout(() => {
           setHeartbeatCount(1);
           playSuspenseHeartbeatSfx(1.0);
+          triggerHaptic('tap');
         }, hb1Ms);
 
         const tHb2 = window.setTimeout(() => {
           setHeartbeatCount(2);
           playSuspenseHeartbeatSfx(1.16);
+          triggerHaptic('impact');
         }, hb2Ms);
 
         const tFlip = window.setTimeout(() => {

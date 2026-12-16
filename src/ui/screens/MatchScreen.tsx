@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCityData } from '../../data';
 import { resourceManager } from '../../assets';
 import {
+  canBuildOnTile,
+  decideBotCommand,
   getExpectedActorIds,
+  getPlayerProperties,
   type GameCommand,
   type GameEvent,
   type GameState,
 } from '../../engine';
 import {
+  isSfxMuted,
   playAuctionWonSfx,
   playBuildHouseSfx,
   playBuyPropertySfx,
@@ -21,14 +25,23 @@ import {
   playUiTapSfx,
   playUiToggleSfx,
   playVictoryFanfareSfx,
+  setSfxMuted,
   unlockAudio,
 } from '../../audio/sfx';
+import { isHapticsEnabled, setHapticsEnabled, triggerHaptic } from '../../audio/haptics';
+import {
+  loadMatchUserPrefs,
+  saveMatchUserPrefs,
+  type MatchUserPrefs,
+} from '../../storage/offlineSave';
 import { BoardSceneController } from '../../scene';
 import { ActionCardSheet } from '../components/ActionCardSheet';
 import { AuctionModal } from '../components/AuctionModal';
 import { CardPackModal } from '../components/CardPackModal';
 import { DiceIcon, OverviewMapIcon } from '../components/Emblems';
 import { ManagementPanel } from '../components/ManagementPanel';
+import { MatchMenuModal } from '../components/MatchMenuModal';
+import { TileInspectorModal } from '../components/TileInspectorModal';
 import { TradeComposerModal, TradeOfferReviewModal } from '../components/TradeModal';
 import {
   applyCashEntriesToSnapshot,
@@ -79,7 +92,13 @@ export const MatchScreen: React.FC<Props> = ({
 
   const [overview, setOverview] = useState(false);
   const [mgmtOpen, setMgmtOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [inspectedTileIndex, setInspectedTileIndex] = useState<number | null>(null);
   const [tradeFromPlayerId, setTradeFromPlayerId] = useState<string | null>(null);
+  const [sfxMutedState, setSfxMutedState] = useState<boolean>(() => isSfxMuted());
+  const [hapticsOnState, setHapticsOnState] = useState<boolean>(() => isHapticsEnabled());
+  const [userPrefs, setUserPrefs] = useState<MatchUserPrefs>(() => loadMatchUserPrefs());
+  const [turnBanner, setTurnBanner] = useState<{ name: string; color: string; isBot?: boolean } | null>(null);
   const [animating, setAnimating] = useState(false);
   const [presentedState, setPresentedState] = useState<GameState>(state);
   const [displayedCash, setDisplayedCash] = useState<Record<string, number>>(() => extractCashMap(state));
@@ -100,9 +119,11 @@ export const MatchScreen: React.FC<Props> = ({
 
   const lastRollIdRef = useRef<number>(state.lastDice?.rollId ?? 0);
   const lastProcessedEventIdRef = useRef<number>(0);
+  const lastTurnBannerKeyRef = useRef<string>(`${state.turnNumber}:${state.currentPlayerIndex}:${state.phase}`);
   const boardPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const lastPinchDistRef = useRef<number | null>(null);
   const lastTapMsRef = useRef<number>(0);
+  const overviewSingleTapTimerRef = useRef<number | null>(null);
   const pointerTravelRef = useRef<number>(0);
 
   const scheduleTimer = useCallback((fn: () => void, ms: number) => {
@@ -382,23 +403,29 @@ export const MatchScreen: React.FC<Props> = ({
       emitFloatingCash(plan.arrivalCash);
     }
 
-    // Event-driven SFX for immediate non-travel actions
+    // Event-driven SFX & subtle haptics for immediate non-travel actions
     if (freshEvents.length > 0) {
       if (freshEvents.some((e) => e.type === 'game_over')) {
         playVictoryFanfareSfx();
+        triggerHaptic('victory');
       } else if (freshEvents.some((e) => e.type === 'auction_won')) {
         playAuctionWonSfx();
+        triggerHaptic('success');
       } else if (freshEvents.some((e) => e.type === 'property_bought' || e.type === 'trade_accepted')) {
         playBuyPropertySfx();
+        triggerHaptic('success');
       } else if (freshEvents.some((e) => e.type === 'built')) {
         const builtEv = freshEvents.find((e) => e.type === 'built');
         const level =
           builtEv?.tileIndex !== undefined ? state.properties[builtEv.tileIndex]?.level ?? 1 : 1;
         playBuildHouseSfx(level >= 5);
+        triggerHaptic('build');
       } else if (freshEvents.some((e) => e.type === 'sold_building' || e.type === 'mortgaged')) {
         playSellOrMortgageSfx();
+        triggerHaptic('tap');
       } else if (freshEvents.some((e) => e.type === 'sent_to_jail')) {
         playJailSfx();
+        triggerHaptic('warning');
       } else if (freshEvents.some((e) => e.type === 'turn_started')) {
         playTurnPassSfx();
       } else if (plan.arrivalCash.length > 0) {
@@ -409,6 +436,35 @@ export const MatchScreen: React.FC<Props> = ({
     }
   }, [state, lastEvents, emitFloatingCash, scheduleTimer]);
 
+  // Sync movement speed preference to 3D controller
+  useEffect(() => {
+    controllerRef.current?.setMoveSpeedMultiplier(userPrefs.fastMoveSpeed ? 1.5 : 1.0);
+  }, [userPrefs.fastMoveSpeed]);
+
+  // Clean up overview single-tap debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (overviewSingleTapTimerRef.current !== null) {
+        window.clearTimeout(overviewSingleTapTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Show brief non-blocking turn transition banner whenever turn passes to another player
+  useEffect(() => {
+    if (presentedState.phase === 'order_roll' || presentedState.phase === 'game_over') return;
+    const key = `${presentedState.turnNumber}:${presentedState.currentPlayerIndex}`;
+    if (lastTurnBannerKeyRef.current === key) return;
+    lastTurnBannerKeyRef.current = key;
+
+    const activeP = presentedState.players[presentedState.currentPlayerIndex];
+    if (!activeP) return;
+    const pChar = resourceManager.getCharacterById(activeP.characterId);
+    setTurnBanner({ name: activeP.name, color: pChar.accent_color, isBot: activeP.isBot });
+    const id = window.setTimeout(() => setTurnBanner(null), 1650);
+    return () => window.clearTimeout(id);
+  }, [presentedState.turnNumber, presentedState.currentPlayerIndex, presentedState.phase, presentedState.players]);
+
   const toggleOverview = () => {
     setOverview((prev) => {
       const next = !prev;
@@ -418,11 +474,140 @@ export const MatchScreen: React.FC<Props> = ({
     });
   };
 
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  const expectedActors = getExpectedActorIds(state);
+  const expectedPrimaryId = expectedActors[0] ?? null;
+  const expectedPrimaryPlayer = expectedPrimaryId
+    ? state.players.find((p) => p.id === expectedPrimaryId) ?? null
+    : null;
+  const isBotTurnNow = Boolean(mode === 'offline' && expectedPrimaryPlayer?.isBot);
+
+  const activeActorId =
+    mode === 'offline'
+      ? isBotTurnNow
+        ? null
+        : expectedActors[0] ?? currentPlayer.id
+      : expectedActors.includes(localPlayerId)
+        ? localPlayerId
+        : null;
+  const canLocalAct =
+    !animating && !isBotTurnNow && activeActorId !== null && connectionStatus !== 'disconnected';
+
+  const hudPlayer = presentedState.players[presentedState.currentPlayerIndex] ?? currentPlayer;
+  const hudChar = resourceManager.getCharacterById(hudPlayer.characterId);
+  const showModalOverlay =
+    !animating &&
+    (state.phase === 'buy_decision' ||
+      state.phase === 'tax_choice' ||
+      state.phase === 'card_roulette' ||
+      state.phase === 'card_reveal' ||
+      state.phase === 'auction' ||
+      state.phase === 'mortgage_transfer' ||
+      state.phase === 'trade_offer' ||
+      state.phase === 'game_over');
+
+  // Automated Bot AI turn runner (offline mode)
+  useEffect(() => {
+    if (
+      mode !== 'offline' ||
+      animating ||
+      menuOpen ||
+      mgmtOpen ||
+      !isBotTurnNow ||
+      !expectedPrimaryId
+    ) {
+      return;
+    }
+
+    const cmd = decideBotCommand(state, expectedPrimaryId, city);
+    if (!cmd) return;
+
+    // Give human observers natural pacing (extra time to read revealed cards!)
+    const delayMs =
+      state.phase === 'card_reveal'
+        ? 2500
+        : state.phase === 'card_roulette'
+          ? 700
+          : state.phase === 'auction'
+            ? 520
+            : state.phase === 'order_roll'
+              ? 650
+              : 820;
+
+    const timer = window.setTimeout(() => {
+      if (animatingRef.current) return;
+      onDispatch(cmd);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [mode, animating, menuOpen, mgmtOpen, isBotTurnNow, expectedPrimaryId, state, city, onDispatch]);
+
+  // Optional Auto-End Turn when no actions or modals are open
+  useEffect(() => {
+    if (
+      !userPrefs.autoEndTurn ||
+      animating ||
+      !canLocalAct ||
+      state.phase !== 'turn_end' ||
+      mgmtOpen ||
+      menuOpen ||
+      inspectedTileIndex !== null ||
+      tradeFromPlayerId !== null ||
+      !activeActorId
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      onDispatch({ type: 'end_turn', actorId: activeActorId });
+    }, 950);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    userPrefs.autoEndTurn,
+    animating,
+    canLocalAct,
+    state.phase,
+    mgmtOpen,
+    menuOpen,
+    inspectedTileIndex,
+    tradeFromPlayerId,
+    activeActorId,
+    onDispatch,
+  ]);
+
+  // Compute buildable/debt alert badge for Gestión button
+  const mgmtBadge = useMemo(() => {
+    const inspectPlayerId = mode === 'offline' ? currentPlayer.id : localPlayerId;
+    if (state.debt && state.debt.debtorId === inspectPlayerId) {
+      return { text: '!', tone: 'debt' as const };
+    }
+    const owned = getPlayerProperties(state, inspectPlayerId);
+    const buildableCount = owned.filter(
+      (p) => canBuildOnTile(state, city, inspectPlayerId, p.tileIndex).ok,
+    ).length;
+    if (buildableCount > 0) {
+      return { text: `+🏠`, tone: 'build' as const };
+    }
+    return null;
+  }, [mode, currentPlayer.id, localPlayerId, state, city]);
+
+  const tryInspectTileAt = (clientX: number, clientY: number) => {
+    if (animating || showModalOverlay || mgmtOpen || menuOpen || tradeFromPlayerId !== null) return;
+    const hitTile = controllerRef.current?.pickTileAtClientPoint(clientX, clientY);
+    if (hitTile !== null && hitTile !== undefined) {
+      playUiTapSfx();
+      triggerHaptic('tap');
+      setInspectedTileIndex(hitTile);
+    }
+  };
+
   const handleBoardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!overview) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     boardPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pointerTravelRef.current = 0;
+
+    if (!overview) return;
 
     if (boardPointersRef.current.size === 1) {
       controllerRef.current?.beginOverviewDrag();
@@ -435,12 +620,14 @@ export const MatchScreen: React.FC<Props> = ({
   };
 
   const handleBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!overview || !boardPointersRef.current.has(e.pointerId)) return;
+    if (!boardPointersRef.current.has(e.pointerId)) return;
     const prev = boardPointersRef.current.get(e.pointerId)!;
     const dx = e.clientX - prev.x;
     const dy = e.clientY - prev.y;
     pointerTravelRef.current += Math.hypot(dx, dy);
     boardPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (!overview) return;
 
     if (boardPointersRef.current.size === 1) {
       const h = canvasRef.current?.clientHeight || window.innerHeight;
@@ -466,15 +653,29 @@ export const MatchScreen: React.FC<Props> = ({
       lastPinchDistRef.current = null;
     }
     if (boardPointersRef.current.size === 0) {
-      controllerRef.current?.endOverviewDrag();
-      if (overview && pointerTravelRef.current < 14) {
-        const now = performance.now();
-        if (now - lastTapMsRef.current < 300) {
-          controllerRef.current?.toggleOverviewZoom();
-          lastTapMsRef.current = 0;
-        } else {
-          lastTapMsRef.current = now;
+      if (overview) {
+        controllerRef.current?.endOverviewDrag();
+        if (pointerTravelRef.current < 12) {
+          const now = performance.now();
+          if (now - lastTapMsRef.current < 280) {
+            if (overviewSingleTapTimerRef.current !== null) {
+              window.clearTimeout(overviewSingleTapTimerRef.current);
+              overviewSingleTapTimerRef.current = null;
+            }
+            controllerRef.current?.toggleOverviewZoom();
+            lastTapMsRef.current = 0;
+          } else {
+            lastTapMsRef.current = now;
+            const cx = e.clientX;
+            const cy = e.clientY;
+            overviewSingleTapTimerRef.current = window.setTimeout(() => {
+              overviewSingleTapTimerRef.current = null;
+              tryInspectTileAt(cx, cy);
+            }, 280);
+          }
         }
+      } else if (pointerTravelRef.current < 12) {
+        tryInspectTileAt(e.clientX, e.clientY);
       }
     }
   };
@@ -485,16 +686,6 @@ export const MatchScreen: React.FC<Props> = ({
     controllerRef.current?.scaleOverviewZoom(factor);
   };
 
-  const currentPlayer = state.players[state.currentPlayerIndex];
-  const expectedActors = getExpectedActorIds(state);
-  const activeActorId =
-    mode === 'offline'
-      ? expectedActors[0] ?? currentPlayer.id
-      : expectedActors.includes(localPlayerId)
-        ? localPlayerId
-        : null;
-  const canLocalAct = !animating && activeActorId !== null && connectionStatus !== 'disconnected';
-
   const handleRouletteFinished = useCallback(() => {
     if (state.phase === 'card_roulette' && state.pendingCard) {
       const actorId = mode === 'offline' ? state.pendingCard.playerId : localPlayerId;
@@ -504,25 +695,21 @@ export const MatchScreen: React.FC<Props> = ({
     }
   }, [state.phase, state.pendingCard, mode, localPlayerId, onDispatch]);
 
-  const hudPlayer = presentedState.players[presentedState.currentPlayerIndex] ?? currentPlayer;
-  const hudChar = resourceManager.getCharacterById(hudPlayer.characterId);
-  const showModalOverlay =
-    !animating &&
-    (state.phase === 'buy_decision' ||
-      state.phase === 'tax_choice' ||
-      state.phase === 'card_roulette' ||
-      state.phase === 'card_reveal' ||
-      state.phase === 'auction' ||
-      state.phase === 'mortgage_transfer' ||
-      state.phase === 'trade_offer' ||
-      state.phase === 'game_over');
-
-  const hideBottomControls = animating || showModalOverlay || mgmtOpen || tradeFromPlayerId !== null;
+  const hideBottomControls =
+    animating ||
+    showModalOverlay ||
+    mgmtOpen ||
+    menuOpen ||
+    inspectedTileIndex !== null ||
+    tradeFromPlayerId !== null;
 
   // Brief contextual hint (never repeating full card prose)
   const hintText = useMemo(() => {
     if (animating) return '';
-    if (overview) return 'Arrastra para mover el tablero · Pellizca o doble toque para zoom';
+    if (overview) return 'Arrastra para mover · Toca una casilla para verla · Doble toque zoom';
+    if (isBotTurnNow && expectedPrimaryPlayer) {
+      return `🤖 Turno de ${expectedPrimaryPlayer.name}…`;
+    }
     if (state.phase === 'order_roll' && state.orderRoll) {
       const nextId = expectedActors[0];
       const nextPlayer = state.players.find((p) => p.id === nextId);
@@ -536,13 +723,49 @@ export const MatchScreen: React.FC<Props> = ({
       if (currentPlayer.inJail) {
         return `${currentPlayer.name} está en prisión (intento ${currentPlayer.jailTurns + 1}/3)`;
       }
-      return canLocalAct ? `Tu turno · Tira los dados` : `Esperando a ${currentPlayer.name}…`;
+      return canLocalAct ? `Tu turno · Tira los dados o toca una casilla` : `Esperando a ${currentPlayer.name}…`;
     }
     if (state.phase === 'turn_end') {
       return canLocalAct ? `Gestiona propiedades o finaliza el turno` : `Turno de ${currentPlayer.name}`;
     }
     return '';
-  }, [animating, overview, state.phase, state.orderRoll, state.debt, state.players, expectedActors, currentPlayer, canLocalAct]);
+  }, [
+    animating,
+    overview,
+    isBotTurnNow,
+    expectedPrimaryPlayer,
+    state.phase,
+    state.orderRoll,
+    state.debt,
+    state.players,
+    expectedActors,
+    currentPlayer,
+    canLocalAct,
+  ]);
+
+  const handleToggleSfx = () => {
+    setSfxMutedState((prev) => {
+      const next = !prev;
+      setSfxMuted(next);
+      return next;
+    });
+  };
+
+  const handleToggleHaptics = () => {
+    setHapticsOnState((prev) => {
+      const next = !prev;
+      setHapticsEnabled(next);
+      return next;
+    });
+  };
+
+  const updatePrefs = (patch: Partial<MatchUserPrefs>) => {
+    setUserPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveMatchUserPrefs(next);
+      return next;
+    });
+  };
 
   return (
     <div className="match-root" onPointerDownCapture={unlockAudio}>
@@ -576,7 +799,7 @@ export const MatchScreen: React.FC<Props> = ({
               textShadow: '0 2px 0 rgba(48,36,82,0.35)',
             }}
           >
-            {hudChar.display_name.charAt(0)}
+            {hudPlayer.isBot ? '🤖' : hudChar.display_name.charAt(0)}
           </div>
 
           <div className="hud-city-turn">
@@ -596,14 +819,27 @@ export const MatchScreen: React.FC<Props> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            aria-label="Vista general del tablero"
-            className={`hud-overview-btn ${overview ? 'active' : ''}`}
-            onClick={toggleOverview}
-          >
-            <OverviewMapIcon size={30} />
-          </button>
+          <div style={{ display: 'flex', gap: 'calc(8 * var(--u))', flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label="Vista general del tablero"
+              className={`hud-overview-btn ${overview ? 'active' : ''}`}
+              onClick={toggleOverview}
+            >
+              <OverviewMapIcon size={28} />
+            </button>
+            <button
+              type="button"
+              aria-label="Menú y ajustes de partida"
+              className={`hud-overview-btn hud-menu-btn ${menuOpen ? 'active' : ''}`}
+              onClick={() => {
+                playUiTapSfx();
+                setMenuOpen(true);
+              }}
+            >
+              ⚙
+            </button>
+          </div>
         </div>
 
         {/* Separated readable balances with smooth arrival transitions */}
@@ -628,7 +864,9 @@ export const MatchScreen: React.FC<Props> = ({
                       flexShrink: 0,
                     }}
                   />
-                  <span className="hud-player-name">{p.name}</span>
+                  <span className="hud-player-name">
+                    {p.isBot ? `🤖 ${p.name}` : p.name}
+                  </span>
                 </span>
                 <span
                   className={`hud-player-cash ${pulse === 'gain' ? 'cash-gain' : pulse === 'loss' ? 'cash-loss' : ''}`}
@@ -640,6 +878,16 @@ export const MatchScreen: React.FC<Props> = ({
           })}
         </div>
       </header>
+
+      {/* Brief Turn Transition Banner */}
+      {turnBanner && !animating && !showModalOverlay && (
+        <div className="turn-toast-banner" style={{ borderColor: turnBanner.color }}>
+          <span className="turn-toast-dot" style={{ background: turnBanner.color }} />
+          <span>
+            {turnBanner.isBot ? `🤖 Turno de ${turnBanner.name}` : `Turno de ${turnBanner.name}`}
+          </span>
+        </div>
+      )}
 
       {/* Dice Settled Toast */}
       {diceToast && (
@@ -713,7 +961,10 @@ export const MatchScreen: React.FC<Props> = ({
                 disabled={!canLocalAct}
                 className="toy-btn toy-btn-gold"
                 style={{ flex: 1 }}
-                onClick={() => activeActorId && onDispatch({ type: 'roll_order', actorId: activeActorId })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  if (activeActorId) onDispatch({ type: 'roll_order', actorId: activeActorId });
+                }}
               >
                 <DiceIcon size={34} />
                 ¡TIRA!
@@ -726,7 +977,10 @@ export const MatchScreen: React.FC<Props> = ({
                 disabled={!canLocalAct}
                 className="toy-btn toy-btn-gold"
                 style={{ flex: 1 }}
-                onClick={() => activeActorId && onDispatch({ type: 'roll_dice', actorId: activeActorId })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  if (activeActorId) onDispatch({ type: 'roll_dice', actorId: activeActorId });
+                }}
               >
                 <DiceIcon size={34} />
                 ¡TIRA!
@@ -739,7 +993,10 @@ export const MatchScreen: React.FC<Props> = ({
                 disabled={!canLocalAct}
                 className="toy-btn toy-btn-purple"
                 style={{ flex: 1, fontSize: 'calc(28 * var(--u))' }}
-                onClick={() => activeActorId && onDispatch({ type: 'end_turn', actorId: activeActorId })}
+                onClick={() => {
+                  triggerHaptic('tap');
+                  if (activeActorId) onDispatch({ type: 'end_turn', actorId: activeActorId });
+                }}
               >
                 Finalizar turno
               </button>
@@ -764,13 +1021,22 @@ export const MatchScreen: React.FC<Props> = ({
               <button
                 type="button"
                 className="toy-btn toy-btn-cyan"
-                style={{ minWidth: 'calc(200 * var(--u))', fontSize: 'calc(28 * var(--u))' }}
+                style={{
+                  minWidth: 'calc(200 * var(--u))',
+                  fontSize: 'calc(28 * var(--u))',
+                  position: 'relative',
+                }}
                 onClick={() => {
                   playUiTapSfx();
                   setMgmtOpen(true);
                 }}
               >
                 Gestión
+                {mgmtBadge && (
+                  <span className={`mgmt-action-badge badge-${mgmtBadge.tone}`}>
+                    {mgmtBadge.text}
+                  </span>
+                )}
               </button>
             )}
           </div>
@@ -836,6 +1102,32 @@ export const MatchScreen: React.FC<Props> = ({
           state={state}
           canRespond={canLocalAct}
           onRespond={(actorId, accept) => onDispatch({ type: 'respond_trade', actorId, accept })}
+        />
+      )}
+
+      {/* Tapped 3D Tile Inspector */}
+      {inspectedTileIndex !== null && !showModalOverlay && !mgmtOpen && !menuOpen && (
+        <TileInspectorModal
+          state={presentedState}
+          tileIndex={inspectedTileIndex}
+          onClose={() => setInspectedTileIndex(null)}
+        />
+      )}
+
+      {/* In-Match Quick Menu (SFX, Haptics, Speed, Auto-End Turn, Activity Log, Confirm Leave) */}
+      {menuOpen && (
+        <MatchMenuModal
+          sfxMuted={sfxMutedState}
+          hapticsEnabled={hapticsOnState}
+          fastMoveSpeed={userPrefs.fastMoveSpeed}
+          autoEndTurn={userPrefs.autoEndTurn}
+          events={presentedState.events}
+          onToggleSfx={handleToggleSfx}
+          onToggleHaptics={handleToggleHaptics}
+          onToggleFastMove={() => updatePrefs({ fastMoveSpeed: !userPrefs.fastMoveSpeed })}
+          onToggleAutoEndTurn={() => updatePrefs({ autoEndTurn: !userPrefs.autoEndTurn })}
+          onClose={() => setMenuOpen(false)}
+          onConfirmLeave={onLeave}
         />
       )}
 

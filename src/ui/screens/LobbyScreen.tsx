@@ -32,16 +32,16 @@ export const LobbyScreen: React.FC<Props> = ({
   );
 
   const selectedCharId = currentPlayer?.characterId ?? characters[0].id;
+  const selectedCharIndex = Math.max(
+    0,
+    characters.findIndex((c) => c.id === selectedCharId),
+  );
   const selectedChar = resourceManager.getCharacterById(selectedCharId);
 
   const stepCharacter = (direction: -1 | 1) => {
-    const startIdx = Math.max(
-      0,
-      characters.findIndex((c) => c.id === selectedCharId),
-    );
     // Automatically skip characters already chosen by other players
     for (let offset = 1; offset <= characters.length; offset++) {
-      const nextIdx = (startIdx + direction * offset + characters.length) % characters.length;
+      const nextIdx = (selectedCharIndex + direction * offset + characters.length) % characters.length;
       const candidate = characters[nextIdx];
       if (!takenByOthers.has(candidate.id)) {
         playCharacterSwitchSfx(direction);
@@ -49,6 +49,16 @@ export const LobbyScreen: React.FC<Props> = ({
         return;
       }
     }
+  };
+
+  const pickRandomCharacter = () => {
+    const available = characters.filter(
+      (c) => !takenByOthers.has(c.id) && c.id !== selectedCharId,
+    );
+    if (available.length === 0) return;
+    const picked = available[Math.floor(Math.random() * available.length)];
+    playCharacterSwitchSfx(1);
+    onSelectCharacter(picked.id);
   };
 
   return (
@@ -150,21 +160,44 @@ export const LobbyScreen: React.FC<Props> = ({
           </div>
         ) : (
           /* Stage 2: Single persistent 3D character preview + left/right arrows */
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 'calc(16 * var(--u))' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 'calc(14 * var(--u))' }}>
             {mode === 'offline' && onSwitchOfflinePlayer && (
-              <div className="choice-row choice-row-2">
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    lobby.players.length === 2
+                      ? 'repeat(2, minmax(0, 1fr))'
+                      : lobby.players.length === 3
+                        ? 'repeat(3, minmax(0, 1fr))'
+                        : 'repeat(2, minmax(0, 1fr))',
+                  gap: 'calc(10 * var(--u))',
+                }}
+              >
                 {lobby.players.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     className={`choice-pill ${p.id === activePlayerId ? 'selected' : ''}`}
-                    style={{ minHeight: 'calc(76 * var(--u))', fontSize: 'calc(24 * var(--u))' }}
+                    style={{
+                      minHeight: 'calc(68 * var(--u))',
+                      fontSize: 'calc(21 * var(--u))',
+                      padding: '0 calc(12 * var(--u))',
+                    }}
                     onClick={() => {
                       playUiTapSfx();
                       onSwitchOfflinePlayer(p.id);
                     }}
                   >
-                    <span>{p.name}</span>
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p.isBot ? `🤖 ${p.name}` : p.name}
+                    </span>
                     {p.ready && <span className="check-badge">✓</span>}
                   </button>
                 ))}
@@ -172,6 +205,20 @@ export const LobbyScreen: React.FC<Props> = ({
             )}
 
             <div className="preview-stage">
+              <div className="preview-top-bar">
+                <span className="preview-counter-pill">
+                  {selectedCharIndex + 1} / {characters.length}
+                </span>
+                <button
+                  type="button"
+                  className="preview-random-btn"
+                  onClick={pickRandomCharacter}
+                  aria-label="Personaje aleatorio"
+                >
+                  🎲 Aleatorio
+                </button>
+              </div>
+
               <button
                 type="button"
                 aria-label="Personaje anterior"

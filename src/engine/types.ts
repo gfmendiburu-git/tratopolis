@@ -31,6 +31,7 @@ export interface PlayerSetup {
   name: string;
   characterId: string;
   isHost?: boolean;
+  isBot?: boolean;
 }
 
 export interface RetainedJailCard {
@@ -49,6 +50,7 @@ export interface PlayerState {
   jailCards: RetainedJailCard[];
   bankrupt: boolean;
   doublesCount: number;
+  isBot?: boolean;
 }
 
 export interface PropertyState {

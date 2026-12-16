@@ -11,6 +11,7 @@ import {
   playJumpLandSfx,
   playJumpTakeoffSfx,
 } from '../audio/sfx';
+import { triggerHaptic } from '../audio/haptics';
 import {
   createToyDieMesh,
   resourceManager,
@@ -65,11 +66,19 @@ interface CharacterVisualEntry {
   characterId: string;
   instance: LoadedCharacterInstance;
   container: THREE.Group;
+  jailCage: THREE.Group;
   currentTile: number;
   currentYaw: number;
   targetPos: THREE.Vector3;
   restPos: THREE.Vector3;
   sidestepOffset: THREE.Vector3;
+}
+
+interface OwnerMarkerVisual {
+  group: THREE.Group;
+  barMat: THREE.MeshStandardMaterial;
+  flagMat: THREE.MeshStandardMaterial;
+  mortgageBand: THREE.Mesh;
 }
 
 interface ActiveMoveAnimation {
@@ -111,22 +120,202 @@ interface BuildingPopVisual {
   duration: number;
 }
 
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawTileIcon(ctx: CanvasRenderingContext2D, tile: TileDefinition, cx: number, cy: number): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  if (tile.kind === 'start') {
+    // Bold forward mint arrow
+    ctx.fillStyle = '#1FB88D';
+    ctx.beginPath();
+    ctx.moveTo(52, -16);
+    ctx.lineTo(-8, -16);
+    ctx.lineTo(-8, -34);
+    ctx.lineTo(-56, 0);
+    ctx.lineTo(-8, 34);
+    ctx.lineTo(-8, 16);
+    ctx.lineTo(52, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+  } else if (tile.kind === 'go_to_jail') {
+    // Warning coral badge + miniature jail bars
+    ctx.fillStyle = '#FF4B78';
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 6;
+    for (let x = -18; x <= 18; x += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x, -22);
+      ctx.lineTo(x, 22);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-24, -18);
+    ctx.lineTo(24, -18);
+    ctx.moveTo(-24, 18);
+    ctx.lineTo(24, 18);
+    ctx.stroke();
+  } else if (tile.kind === 'rest' && tile.index === 10) {
+    // Jail bars emblem for Cárcel · Solo visitas
+    drawRoundedRect(ctx, -38, -32, 76, 64, 14);
+    ctx.fillStyle = '#53457A';
+    ctx.fill();
+    ctx.strokeStyle = '#FFD34E';
+    ctx.lineWidth = 6;
+    for (let x = -22; x <= 22; x += 14.5) {
+      ctx.beginPath();
+      ctx.moveTo(x, -22);
+      ctx.lineTo(x, 22);
+      ctx.stroke();
+    }
+  } else if (tile.card_type === 'parking') {
+    // Friendly parking shield with gold coin accent
+    drawRoundedRect(ctx, -36, -34, 72, 68, 18);
+    ctx.fillStyle = '#2AD8A8';
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 44px "Luckiest Guy", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('P', 0, 4);
+  } else if (tile.card_type === 'luck') {
+    // Radiant golden 4-point star
+    ctx.fillStyle = '#FFB800';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? 44 : 18;
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#FFF4DC';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  } else if (tile.card_type === 'community') {
+    // Purple/cyan treasure medallion
+    drawRoundedRect(ctx, -38, -28, 76, 56, 14);
+    ctx.fillStyle = '#8B2DF5';
+    ctx.fill();
+    ctx.strokeStyle = '#24CAFA';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = '#FFD34E';
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (tile.group === 'rail') {
+    // Toy train front silhouette
+    drawRoundedRect(ctx, -32, -32, 64, 54, 14);
+    ctx.fillStyle = '#4A3D70';
+    ctx.fill();
+    drawRoundedRect(ctx, -22, -22, 44, 22, 6);
+    ctx.fillStyle = '#24CAFA';
+    ctx.fill();
+    ctx.fillStyle = '#FFD34E';
+    ctx.beginPath();
+    ctx.arc(-15, 10, 6, 0, Math.PI * 2);
+    ctx.arc(15, 10, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#4A3D70';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-24, 28);
+    ctx.lineTo(-34, 38);
+    ctx.moveTo(24, 28);
+    ctx.lineTo(34, 38);
+    ctx.stroke();
+  } else if (tile.card_type === 'electricity') {
+    // Golden lightning bolt
+    ctx.fillStyle = '#FFB800';
+    ctx.beginPath();
+    ctx.moveTo(8, -42);
+    ctx.lineTo(-26, 4);
+    ctx.lineTo(-2, 4);
+    ctx.lineTo(-12, 42);
+    ctx.lineTo(28, -6);
+    ctx.lineTo(4, -6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#302452';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  } else if (tile.card_type === 'water') {
+    // Bright cyan water droplet
+    ctx.fillStyle = '#24CAFA';
+    ctx.beginPath();
+    ctx.moveTo(0, -40);
+    ctx.bezierCurveTo(32, -4, 34, 34, 0, 38);
+    ctx.bezierCurveTo(-34, 34, -32, -4, 0, -40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-9, 6, 6, 12, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (tile.kind === 'tax') {
+    // Stacked golden coins icon
+    for (let i = 0; i < 3; i++) {
+      const y = 16 - i * 14;
+      ctx.fillStyle = i === 2 ? '#FFD34E' : '#F3B626';
+      ctx.beginPath();
+      ctx.ellipse(0, y, 30, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8B2DF5';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
 function createTileTexture(tile: TileDefinition, city: NormalizedCityData): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
   // Warm cream toy base
   ctx.fillStyle = PALETTE.cream;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle rounded inner border
+  // Subtle rounded inner border frame
+  drawRoundedRect(ctx, 12, 12, 488, 488, 34);
   ctx.strokeStyle = '#DFD0F2';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 246, 246);
+  ctx.lineWidth = 14;
+  ctx.stroke();
 
   const isCorner = tile.index % 10 === 0;
+  const isStreet =
+    tile.kind === 'property' && Boolean(tile.group) && tile.group !== 'rail' && tile.group !== 'utility';
   const groupColor =
     tile.group && city.group_colors[tile.group]
       ? city.group_colors[tile.group]
@@ -142,16 +331,28 @@ function createTileTexture(tile: TileDefinition, city: NormalizedCityData): THRE
                 ? '#8B2DF5'
                 : '#B5A4D6';
 
-  if (tile.kind === 'property' && tile.group && tile.group !== 'rail' && tile.group !== 'utility') {
-    // Outer band sits on the +Z edge (mapped toward outwardNormal)
+  if (isStreet) {
+    // Outer band sits on the +Z edge (mapped toward outwardNormal, reserved for houses/hotel)
+    drawRoundedRect(ctx, 20, 20, 472, 112, 24);
     ctx.fillStyle = groupColor;
-    ctx.fillRect(10, 10, 236, 56);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(16, 16, 224, 14);
+    ctx.fill();
+    drawRoundedRect(ctx, 34, 32, 444, 28, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.26)';
+    ctx.fill();
   } else {
-    // Corner or special badge banner
+    // Corner or special tile banner
+    drawRoundedRect(ctx, 20, 20, 472, isCorner ? 116 : 86, 22);
     ctx.fillStyle = groupColor;
-    ctx.fillRect(10, 10, 236, isCorner ? 70 : 48);
+    ctx.fill();
+    drawRoundedRect(ctx, 34, 30, 444, 22, 10);
+    ctx.fillStyle = 'rgba(255,255,255,0.24)';
+    ctx.fill();
+  }
+
+  // Draw crisp vector emblem on non-street tiles
+  const hasSpecialIcon = !isStreet;
+  if (hasSpecialIcon) {
+    drawTileIcon(ctx, tile, 256, isCorner ? 210 : 186);
   }
 
   // Tile label centered cleanly away from outer building strip
@@ -173,42 +374,144 @@ function createTileTexture(tile: TileDefinition, city: NormalizedCityData): THRE
   }
   if (current) lines.push(current);
 
-  const fontSize = lines.length > 2 ? 22 : isCorner ? 27 : 25;
+  const fontSize = hasSpecialIcon
+    ? lines.length > 2
+      ? 36
+      : 42
+    : lines.length > 2
+      ? 44
+      : 50;
   ctx.font = `700 ${fontSize}px "Luckiest Guy", "Fredoka", system-ui, sans-serif`;
-  const startY = 132 - ((lines.length - 1) * (fontSize + 4)) / 2;
+  const centerY = hasSpecialIcon ? (tile.price || tile.amount ? 326 : 360) : 272;
+  const startY = centerY - ((lines.length - 1) * (fontSize + 8)) / 2;
   lines.slice(0, 3).forEach((line, idx) => {
-    ctx.fillText(line, 128, startY + idx * (fontSize + 4), 220);
+    ctx.fillText(line, 256, startY + idx * (fontSize + 8), 432);
   });
 
   if (tile.price) {
-    ctx.fillStyle = '#5A4882';
-    ctx.font = `700 26px "Luckiest Guy", system-ui, sans-serif`;
-    ctx.fillText(`${tile.price} €`, 128, 218);
+    drawRoundedRect(ctx, 146, 404, 220, 62, 22);
+    ctx.fillStyle = 'rgba(139, 45, 245, 0.11)';
+    ctx.fill();
+    ctx.fillStyle = '#4B3778';
+    ctx.font = `700 46px "Luckiest Guy", system-ui, sans-serif`;
+    ctx.fillText(`${tile.price} €`, 256, 439);
   } else if (tile.amount) {
-    ctx.fillStyle = '#FF4B78';
-    ctx.font = `700 26px "Luckiest Guy", system-ui, sans-serif`;
-    ctx.fillText(`${tile.amount} €`, 128, 218);
+    drawRoundedRect(ctx, 146, 404, 220, 62, 22);
+    ctx.fillStyle = 'rgba(255, 75, 120, 0.14)';
+    ctx.fill();
+    ctx.fillStyle = '#D6285A';
+    ctx.font = `700 46px "Luckiest Guy", system-ui, sans-serif`;
+    ctx.fillText(`${tile.amount} €`, 256, 439);
+  } else if (tile.kind === 'start') {
+    ctx.fillStyle = '#139673';
+    ctx.font = `700 44px "Luckiest Guy", system-ui, sans-serif`;
+    ctx.fillText('+200 €', 256, 438);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
+function createPlazaMedallionTexture(cityName: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = PALETTE.cream;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Soft concentric decorative rings
+  ctx.strokeStyle = 'rgba(139, 45, 245, 0.14)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(256, 256, 228, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 211, 78, 0.45)';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(256, 256, 198, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Subtle compass tick marks
+  ctx.strokeStyle = 'rgba(139, 45, 245, 0.16)';
+  ctx.lineWidth = 6;
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI * 2) / 12;
+    ctx.beginPath();
+    ctx.moveTo(256 + Math.cos(a) * 165, 256 + Math.sin(a) * 165);
+    ctx.lineTo(256 + Math.cos(a) * 185, 256 + Math.sin(a) * 185);
+    ctx.stroke();
+  }
+
+  // City emblem text subtly inlaid on plaza floor
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(139, 45, 245, 0.28)';
+  ctx.font = '700 44px "Luckiest Guy", system-ui, sans-serif';
+  ctx.fillText('TRATÓPOLIS', 256, 232);
+
+  ctx.fillStyle = 'rgba(255, 75, 120, 0.32)';
+  ctx.font = '700 32px "Luckiest Guy", system-ui, sans-serif';
+  ctx.fillText(cityName.toUpperCase(), 256, 286);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createJailCageVisual(): THREE.Group {
+  const cage = new THREE.Group();
+  const barMat = toyMaterial('#4E456E', { roughness: 0.35, metalness: 0.25 });
+  const accentMat = toyMaterial('#FF4B78', { roughness: 0.4 });
+  const radius = 0.56;
+  const barHeight = 1.24;
+  const barGeo = new THREE.CylinderGeometry(0.028, 0.028, barHeight, 8);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI * 2) / 8;
+    const bar = new THREE.Mesh(barGeo, barMat);
+    bar.position.set(Math.cos(a) * radius, barHeight / 2, Math.sin(a) * radius);
+    bar.castShadow = true;
+    cage.add(bar);
+  }
+
+  const ringGeo = new THREE.TorusGeometry(radius, 0.036, 8, 28);
+  const topRing = new THREE.Mesh(ringGeo, accentMat);
+  topRing.rotation.x = Math.PI / 2;
+  topRing.position.y = barHeight;
+  cage.add(topRing);
+
+  const baseRing = new THREE.Mesh(ringGeo, barMat);
+  baseRing.rotation.x = Math.PI / 2;
+  baseRing.position.y = 0.05;
+  cage.add(baseRing);
+
+  cage.visible = false;
+  return cage;
+}
+
 export class BoardSceneController {
+  private canvas: HTMLCanvasElement;
   private graded: ColorGradedRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private raycaster = new THREE.Raycaster();
   private atmosphere: AtmosphereRig;
   private layout: TileTransform[];
   private city: NormalizedCityData;
 
   private tileMeshes = new Map<number, THREE.Mesh>();
-  private ownerStrips = new Map<number, THREE.Mesh>();
+  private tileTopMaterials = new Map<number, THREE.MeshStandardMaterial>();
+  private ownerMarkers = new Map<number, OwnerMarkerVisual>();
   private buildingGroups = new Map<number, THREE.Group>();
   private buildingLevels = new Map<number, number>();
   private buildingPops: BuildingPopVisual[] = [];
+  private potCoins: THREE.Mesh[] = [];
 
   private characters = new Map<string, CharacterVisualEntry>();
   private diceGroup = new THREE.Group();
@@ -225,6 +528,7 @@ export class BoardSceneController {
   private buildFocusPos = new THREE.Vector3();
   private buildFocusOutward = new THREE.Vector3(0, 0, 1);
   private overviewMode = false;
+  private moveSpeedMultiplier = 1;
 
   // Cinematic track-aligned camera director (40 deg FOV per spec)
   private cameraDirector = new CameraDirector();
@@ -237,6 +541,7 @@ export class BoardSceneController {
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, cityId = 'tudela', atmosphereId: AtmosphereId = 'day') {
+    this.canvas = canvas;
     this.city = getCityData(cityId);
     this.layout = buildBoardLayout();
 
@@ -311,7 +616,7 @@ export class BoardSceneController {
     innerPark.receiveShadow = true;
     this.scene.add(innerPark);
 
-    // Central circular plaza (clear for dice throws)
+    // Central circular plaza (clear for dice throws) with inlaid Tratópolis · City medallion
     const plazaRim = new THREE.Mesh(
       new THREE.CylinderGeometry(4.95, 5.15, 0.14, 48),
       toyMaterial('#FFD34E', { roughness: 0.48 }),
@@ -320,25 +625,49 @@ export class BoardSceneController {
     plazaRim.receiveShadow = true;
     this.scene.add(plazaRim);
 
+    const plazaTex = createPlazaMedallionTexture(this.city.name);
+    const plazaSideMat = toyMaterial('#FFF4DC', { roughness: 0.62 });
+    const plazaTopMat = new THREE.MeshStandardMaterial({
+      map: plazaTex,
+      roughness: 0.64,
+      metalness: 0.02,
+    });
     const plazaFloor = new THREE.Mesh(
       new THREE.CylinderGeometry(4.62, 4.62, 0.16, 48),
-      toyMaterial('#FFF4DC', { roughness: 0.62 }),
+      [plazaSideMat, plazaTopMat, plazaSideMat],
     );
     plazaFloor.position.y = -0.01;
     plazaFloor.receiveShadow = true;
     this.scene.add(plazaFloor);
 
-    const plazaRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.6, 2.95, 40),
-      new THREE.MeshBasicMaterial({ color: '#E8D8FF', side: THREE.DoubleSide }),
-    );
-    plazaRing.rotation.x = -Math.PI / 2;
-    plazaRing.position.y = 0.075;
-    this.scene.add(plazaRing);
+    // Visual gold coin stack next to Aparcamiento inner rim (grows when parkingPot > 0, never blocks dice!)
+    const coinGeo = new THREE.CylinderGeometry(0.32, 0.34, 0.11, 18);
+    const coinMat = toyMaterial('#FFD34E', { roughness: 0.28, metalness: 0.15 });
+    const potOffsets: Array<[number, number, number]> = [
+      [-6.0, 0.08, -6.0],
+      [-5.55, 0.08, -6.32],
+      [-6.32, 0.08, -5.52],
+      [-6.0, 0.19, -6.0],
+      [-5.55, 0.19, -6.32],
+      [-6.0, 0.30, -6.0],
+    ];
+    for (const [cx, cy, cz] of potOffsets) {
+      const coin = new THREE.Mesh(coinGeo, coinMat);
+      coin.position.set(cx, cy, cz);
+      coin.castShadow = true;
+      coin.receiveShadow = true;
+      coin.visible = false;
+      this.scene.add(coin);
+      this.potCoins.push(coin);
+    }
 
     // 40 tiles
     const tileGeo = new THREE.BoxGeometry(1.92, 0.18, 1.92);
     const sideMat = toyMaterial('#E7DCF7', { roughness: 0.6 });
+    const barGeo = new THREE.BoxGeometry(1.36, 0.09, 0.17);
+    const flagPostGeo = new THREE.CylinderGeometry(0.032, 0.038, 0.34, 8);
+    const flagGemGeo = new THREE.SphereGeometry(0.11, 12, 10);
+    const mortgageBandGeo = new THREE.BoxGeometry(1.42, 0.11, 0.21);
 
     for (const tf of this.layout) {
       const def = this.city.tiles[tf.index];
@@ -355,21 +684,45 @@ export class BoardSceneController {
       mesh.rotation.y = tf.outerStripRotationY;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
+      mesh.userData.tileIndex = tf.index;
       this.scene.add(mesh);
       this.tileMeshes.set(tf.index, mesh);
+      this.tileTopMaterials.set(tf.index, topMat);
 
       if (def.kind === 'property') {
-        // Subtle ownership gem marker along inner edge
-        const gem = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 0.06, 0.14),
-          toyMaterial('#FFFFFF', { roughness: 0.4 }),
-        );
+        // Elevated beveled ownership edge bar + corner pennant post along inner edge
+        const group = new THREE.Group();
         const innerPos = tf.center.clone().addScaledVector(tf.outwardNormal, -0.84);
-        gem.position.set(innerPos.x, 0.10, innerPos.z);
-        gem.rotation.y = tf.outerStripRotationY;
-        gem.visible = false;
-        this.scene.add(gem);
-        this.ownerStrips.set(tf.index, gem);
+        group.position.set(innerPos.x, 0.10, innerPos.z);
+        group.rotation.y = tf.outerStripRotationY;
+
+        const barMat = toyMaterial('#FFFFFF', { roughness: 0.36 });
+        const flagMat = toyMaterial('#FFFFFF', { roughness: 0.3 });
+        const bar = new THREE.Mesh(barGeo, barMat);
+        bar.castShadow = true;
+        group.add(bar);
+
+        const post = new THREE.Mesh(flagPostGeo, toyMaterial('#FFF4DC', { roughness: 0.5 }));
+        post.position.set(-0.62, 0.17, 0);
+        post.castShadow = true;
+        group.add(post);
+
+        const gem = new THREE.Mesh(flagGemGeo, flagMat);
+        gem.position.set(-0.62, 0.36, 0);
+        gem.castShadow = true;
+        group.add(gem);
+
+        const mortgageBand = new THREE.Mesh(
+          mortgageBandGeo,
+          toyMaterial('#5A4D7A', { roughness: 0.65 }),
+        );
+        mortgageBand.position.set(0, 0.01, 0);
+        mortgageBand.visible = false;
+        group.add(mortgageBand);
+
+        group.visible = false;
+        this.scene.add(group);
+        this.ownerMarkers.set(tf.index, { group, barMat, flagMat, mortgageBand });
 
         const bGroup = new THREE.Group();
         this.scene.add(bGroup);
@@ -394,6 +747,23 @@ export class BoardSceneController {
 
   setAtmosphere(atmosphere: AtmosphereId): void {
     this.atmosphere.applyAtmosphere(atmosphere);
+  }
+
+  setMoveSpeedMultiplier(multiplier: number): void {
+    this.moveSpeedMultiplier = Math.max(0.75, Math.min(2.2, multiplier));
+  }
+
+  pickTileAtClientPoint(clientX: number, clientY: number): number | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const meshes = Array.from(this.tileMeshes.values());
+    const hits = this.raycaster.intersectObjects(meshes, false);
+    if (hits.length === 0) return null;
+    const idx = hits[0].object.userData?.tileIndex;
+    return typeof idx === 'number' ? idx : null;
   }
 
   setOverviewMode(enabled: boolean): void {
@@ -439,7 +809,16 @@ export class BoardSceneController {
     this.activePlayerId = activePlayer?.id ?? null;
     this.deferredMovePlayerId = skipMovedPlayerId ?? null;
 
-    // 1. Sync characters
+    // 0. Sync parking pot visual coin pile
+    const potCoinCount =
+      state.settings.parkingPotEnabled && state.parkingPot > 0
+        ? Math.min(this.potCoins.length, Math.max(1, Math.ceil(state.parkingPot / 75)))
+        : 0;
+    this.potCoins.forEach((coin, idx) => {
+      coin.visible = idx < potCoinCount;
+    });
+
+    // 1. Sync characters & jail cage markers
     const occupantsByTile = new Map<number, string[]>();
     for (const p of state.players) {
       if (p.bankrupt) continue;
@@ -454,6 +833,8 @@ export class BoardSceneController {
         const instance = resourceManager.createPlaceholderCharacterSync(p.characterId);
         const container = new THREE.Group();
         container.add(instance.object);
+        const jailCage = createJailCageVisual();
+        container.add(jailCage);
         const tf = this.layout[p.position];
         container.position.set(tf.center.x, 0.09, tf.center.z);
         this.scene.add(container);
@@ -463,6 +844,7 @@ export class BoardSceneController {
           characterId: p.characterId,
           instance,
           container,
+          jailCage,
           currentTile: p.position,
           currentYaw: Math.atan2(tf.forwardTangent.x, tf.forwardTangent.z),
           targetPos: container.position.clone(),
@@ -484,7 +866,13 @@ export class BoardSceneController {
       }
 
       entry.container.visible = !p.bankrupt;
-      if (p.bankrupt) continue;
+      if (p.bankrupt) {
+        entry.jailCage.visible = false;
+        continue;
+      }
+
+      const isMovingThisPlayer = skipMovedPlayerId === p.id || this.activeMove?.playerId === p.id;
+      entry.jailCage.visible = p.inJail && !isMovingThisPlayer;
 
       const occupants = occupantsByTile.get(p.position) ?? [p.id];
       const slot = Math.max(0, occupants.indexOf(p.id));
@@ -492,7 +880,7 @@ export class BoardSceneController {
       const offset = getOccupantOffset(tf, slot, occupants.length);
       entry.targetPos.set(tf.center.x + offset.x, 0.09, tf.center.z + offset.z);
 
-      if (skipMovedPlayerId !== p.id && this.activeMove?.playerId !== p.id) {
+      if (!isMovingThisPlayer) {
         const tileChanged = entry.currentTile !== p.position;
         entry.currentTile = p.position;
         if (tileChanged) {
@@ -506,7 +894,7 @@ export class BoardSceneController {
       }
     }
 
-    // 2. Sync property ownership markers & 3D buildings (houses 1..4 / hotel 5)
+    // 2. Sync property ownership markers, mortgage tint & 3D buildings (houses 1..4 / hotel 5)
     const playerColors = new Map<string, string>();
     for (const p of state.players) {
       const charDef = resourceManager.getCharacterById(p.characterId);
@@ -514,14 +902,20 @@ export class BoardSceneController {
     }
 
     for (const prop of Object.values(state.properties)) {
-      const strip = this.ownerStrips.get(prop.tileIndex);
-      if (strip) {
+      const marker = this.ownerMarkers.get(prop.tileIndex);
+      const topMat = this.tileTopMaterials.get(prop.tileIndex);
+      if (topMat) {
+        topMat.color.set(prop.mortgaged ? '#B9ACCF' : '#FFFFFF');
+      }
+      if (marker) {
         if (prop.ownerId) {
-          strip.visible = true;
-          const mat = strip.material as THREE.MeshStandardMaterial;
-          mat.color.set(prop.mortgaged ? '#7B6F99' : playerColors.get(prop.ownerId) ?? '#24CAFA');
+          marker.group.visible = true;
+          const colorHex = playerColors.get(prop.ownerId) ?? '#24CAFA';
+          marker.barMat.color.set(prop.mortgaged ? '#6E628E' : colorHex);
+          marker.flagMat.color.set(prop.mortgaged ? '#9A8FB8' : colorHex);
+          marker.mortgageBand.visible = prop.mortgaged;
         } else {
-          strip.visible = false;
+          marker.group.visible = false;
         }
       }
 
@@ -754,7 +1148,8 @@ export class BoardSceneController {
       };
     }
 
-    mv.elapsed += dt;
+    const moveDt = dt * this.moveSpeedMultiplier;
+    mv.elapsed += moveDt;
     const sample = sampleMovementPlan(mv.plan, mv.elapsed);
     mv.traveledDistance += sample.position.distanceTo(mv.lastSamplePos);
     mv.lastSamplePos.copy(sample.position);
@@ -771,7 +1166,7 @@ export class BoardSceneController {
       playJumpLandSfx();
       mv.stepAccumulator = 0;
     } else if (sample.animState === 'walk' || sample.animState === 'run') {
-      mv.stepAccumulator += dt;
+      mv.stepAccumulator += moveDt;
       const strideSec = sample.animState === 'run' ? 0.21 : 0.31;
       if (mv.stepAccumulator >= strideSec) {
         mv.stepAccumulator -= strideSec;
@@ -952,6 +1347,9 @@ export class BoardSceneController {
           if (imp.strength > 0.25) {
             this.spawnImpactRing(imp.position, imp.strength);
             this.cameraDirector.addImpactImpulse(imp.strength, idx % 2 === 0 ? 1 : -1);
+            if (imp.strength > 0.42) {
+              triggerHaptic('impact');
+            }
           }
         }
       });
@@ -961,6 +1359,9 @@ export class BoardSceneController {
         if (!this.activeDice.settledCalled) {
           this.activeDice.settledCalled = true;
           playDiceSettledSfx(this.activeDice.isDouble);
+          if (this.activeDice.isDouble) {
+            triggerHaptic('success');
+          }
           this.activeDice.onSettled?.();
         }
         // Hold dice slightly past MatchScreen's 760ms toast so handoff into playCharacterMove has zero gap

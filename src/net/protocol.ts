@@ -13,6 +13,7 @@ export interface LobbyPlayer {
   characterId: string | null;
   ready: boolean;
   connected: boolean;
+  isBot?: boolean;
 }
 
 export interface LobbyState {

@@ -7,6 +7,7 @@ import {
   type GameState,
   type MatchSettings,
 } from '../engine';
+import { saveOfflineMatch } from '../storage/offlineSave';
 import {
   LAN_GAME_PORT,
   PROTOCOL_VERSION,
@@ -17,6 +18,11 @@ import {
   type LobbyState,
 } from './protocol';
 import { createDefaultLanTransport, type LanTransport } from './transport';
+
+export interface OfflinePlayerSlotConfig {
+  name: string;
+  isBot?: boolean;
+}
 
 export type SessionMode = 'idle' | 'offline' | 'lan_host' | 'lan_client';
 
@@ -82,31 +88,57 @@ export class GameSessionManager {
     return chars[index % chars.length].id;
   }
 
-  // ---------- OFFLINE TWO-PLAYER MODE ----------
+  // ---------- OFFLINE MODE (2-4 PLAYERS, HUMAN & BOT) ----------
 
   startOfflineLobby(settings: MatchSettings, player1Name = 'Jugador 1', player2Name = 'Jugador 2'): void {
+    this.startOfflineLobbyCustom(settings, [
+      { name: player1Name.trim() || 'Jugador 1', isBot: false },
+      { name: player2Name.trim() || 'Jugador 2', isBot: false },
+    ]);
+  }
+
+  startOfflineLobbyCustom(settings: MatchSettings, slots: OfflinePlayerSlotConfig[]): void {
+    const clampedSlots = slots.slice(0, 4);
+    if (clampedSlots.length < 2) {
+      clampedSlots.push({ name: 'Bot Tudela', isBot: true });
+    }
+    const maxPlayers = Math.min(4, Math.max(2, clampedSlots.length)) as 2 | 3 | 4;
     const fingerprint = computeCompatibilityFingerprint(settings.cityId);
     const offlineSettings: MatchSettings = {
       ...settings,
-      maxPlayers: 2,
+      maxPlayers,
       isPrivate: true,
     };
-    const p1: LobbyPlayer = {
-      id: 'p_1',
-      name: player1Name.trim() || 'Jugador 1',
-      isHost: true,
-      characterId: this.getDefaultCharacterForSlot(0),
-      ready: false,
-      connected: true,
-    };
-    const p2: LobbyPlayer = {
-      id: 'p_2',
-      name: player2Name.trim() || 'Jugador 2',
-      isHost: false,
-      characterId: this.getDefaultCharacterForSlot(1),
-      ready: false,
-      connected: true,
-    };
+
+    const chars = getAssetsCatalog().characters;
+    const usedCharIds = new Set<string>();
+    const players: LobbyPlayer[] = clampedSlots.map((slot, idx) => {
+      let charId = this.getDefaultCharacterForSlot(idx);
+      if (slot.isBot && chars.length > 4) {
+        // Give bots fun varied characters spaced across the 51-character roster
+        const offset = Math.floor(Math.random() * chars.length);
+        for (let step = 0; step < chars.length; step++) {
+          const candidate = chars[(offset + step) % chars.length].id;
+          if (!usedCharIds.has(candidate)) {
+            charId = candidate;
+            break;
+          }
+        }
+      }
+      usedCharIds.add(charId);
+      return {
+        id: `p_${idx + 1}`,
+        name: slot.name.trim() || (slot.isBot ? `Bot ${idx + 1}` : `Jugador ${idx + 1}`),
+        isHost: idx === 0,
+        characterId: charId,
+        // Bots arrive ready automatically so humans only pick their own character(s)
+        ready: Boolean(slot.isBot),
+        connected: true,
+        ...(slot.isBot ? { isBot: true } : {}),
+      };
+    });
+
+    const firstHuman = players.find((p) => !p.isBot) ?? players[0];
 
     const lobby: LobbyState = {
       roomId: `offline_${Date.now()}`,
@@ -115,16 +147,51 @@ export class GameSessionManager {
       fingerprint,
       hostIp: 'local',
       port: 0,
-      players: [p1, p2],
+      players,
     };
 
     this.processedCmdIds.clear();
     this.emit({
       mode: 'offline',
-      localPlayerId: p1.id,
-      offlineActiveSelectorPlayerId: p1.id,
+      localPlayerId: firstHuman.id,
+      offlineActiveSelectorPlayerId: firstHuman.id,
       lobby,
       gameState: null,
+      lastEvents: [],
+      connectionStatus: 'connected',
+      errorMessage: null,
+    });
+  }
+
+  resumeOfflineMatch(savedState: GameState): void {
+    const fingerprint = computeCompatibilityFingerprint(savedState.cityId);
+    const players: LobbyPlayer[] = savedState.players.map((p, idx) => ({
+      id: p.id,
+      name: p.name,
+      isHost: idx === 0,
+      characterId: p.characterId,
+      ready: true,
+      connected: true,
+      ...(p.isBot ? { isBot: true } : {}),
+    }));
+    const firstHuman = players.find((p) => !p.isBot) ?? players[0];
+    const lobby: LobbyState = {
+      roomId: `offline_resume_${Date.now()}`,
+      stage: 'in_game',
+      settings: savedState.settings,
+      fingerprint,
+      hostIp: 'local',
+      port: 0,
+      players,
+    };
+
+    this.processedCmdIds.clear();
+    this.emit({
+      mode: 'offline',
+      localPlayerId: firstHuman.id,
+      offlineActiveSelectorPlayerId: firstHuman.id,
+      lobby,
+      gameState: savedState,
       lastEvents: [],
       connectionStatus: 'connected',
       errorMessage: null,
@@ -559,10 +626,15 @@ export class GameSessionManager {
           name: p.name,
           characterId: p.characterId!,
           isHost: p.isHost,
+          ...(p.isBot ? { isBot: true } : {}),
         })),
         nextLobby.settings,
         seed,
       );
+
+      if (this.snapshot.mode === 'offline') {
+        saveOfflineMatch(gameState);
+      }
 
       this.emit({
         lobby: nextLobby,
@@ -647,6 +719,9 @@ export class GameSessionManager {
     }
 
     this.processedCmdIds.add(clientCmdId);
+    if (this.snapshot.mode === 'offline') {
+      saveOfflineMatch(res.state);
+    }
     this.emit({
       gameState: res.state,
       lastEvents: res.newEvents,

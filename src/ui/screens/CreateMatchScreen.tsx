@@ -1,19 +1,34 @@
 import React, { useState } from 'react';
 import type { AtmosphereId, MovementStyleId } from '../../data/palette';
+import { playUiTapSfx } from '../../audio/sfx';
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../../engine';
+import type { OfflinePlayerSlotConfig } from '../../net';
 import { AtmosphereIcon, JumpIcon, WalkIcon } from '../components/Emblems';
 
 interface Props {
   offlineMode?: boolean;
   onBack: () => void;
-  onSubmit: (hostName: string, settings: MatchSettings, secondPlayerName?: string) => void;
+  onSubmit: (
+    hostName: string,
+    settings: MatchSettings,
+    offlineSlots?: OfflinePlayerSlotConfig[],
+  ) => void;
 }
 
 type TimePreset = 'free' | '30' | '60' | 'custom';
 
+const DEFAULT_OFFLINE_SLOTS: OfflinePlayerSlotConfig[] = [
+  { name: 'Jugador 1', isBot: false },
+  { name: 'Bot Tudela', isBot: true },
+  { name: 'Bot Ebro', isBot: true },
+  { name: 'Bot Queiles', isBot: true },
+];
+
 export const CreateMatchScreen: React.FC<Props> = ({ offlineMode = false, onBack, onSubmit }) => {
   const [playerName, setPlayerName] = useState(offlineMode ? 'Jugador 1' : 'Anfitrión');
-  const [player2Name, setPlayer2Name] = useState('Jugador 2');
+  const [offlineSlots, setOfflineSlots] = useState<OfflinePlayerSlotConfig[]>(() =>
+    DEFAULT_OFFLINE_SLOTS.map((s) => ({ ...s })),
+  );
   const [roomName, setRoomName] = useState(DEFAULT_MATCH_SETTINGS.roomName);
   const [maxPlayers, setMaxPlayers] = useState<2 | 3 | 4>(2);
   const [timePreset, setTimePreset] = useState<TimePreset>('free');
@@ -37,19 +52,34 @@ export const CreateMatchScreen: React.FC<Props> = ({ offlineMode = false, onBack
     setCustomMinutes((prev) => Math.min(240, Math.max(0, prev + delta)));
   };
 
+  const updateOfflineSlot = (index: number, patch: Partial<OfflinePlayerSlotConfig>) => {
+    setOfflineSlots((prev) =>
+      prev.map((slot, idx) => (idx === index ? { ...slot, ...patch } : slot)),
+    );
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    playUiTapSfx();
     const settings: MatchSettings = {
       roomName: roomName.trim() || 'Partida en Tudela',
       cityId: 'tudela',
-      maxPlayers: offlineMode ? 2 : maxPlayers,
+      maxPlayers,
       timeLimitMinutes: effectiveTimeMinutes,
       movementStyle,
       atmosphere,
       parkingPotEnabled,
       isPrivate: offlineMode ? true : isPrivate,
     };
-    onSubmit(playerName.trim() || 'Jugador 1', settings, player2Name.trim() || 'Jugador 2');
+    if (offlineMode) {
+      const activeSlots = offlineSlots.slice(0, maxPlayers).map((s, idx) => ({
+        name: s.name.trim() || (s.isBot ? `Bot ${idx + 1}` : `Jugador ${idx + 1}`),
+        isBot: idx === 0 ? false : Boolean(s.isBot),
+      }));
+      onSubmit(activeSlots[0].name, settings, activeSlots);
+      return;
+    }
+    onSubmit(playerName.trim() || 'Jugador 1', settings);
   };
 
   return (
@@ -63,40 +93,110 @@ export const CreateMatchScreen: React.FC<Props> = ({ offlineMode = false, onBack
             ← Volver
           </button>
           <h2 className="display-title" style={{ margin: 0, fontSize: 'calc(44 * var(--u))' }}>
-            {offlineMode ? 'PRUEBAS OFFLINE' : 'CREAR PARTIDA'}
+            {offlineMode ? 'PARTIDA OFFLINE' : 'CREAR PARTIDA'}
           </h2>
         </div>
 
-        {/* Names */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'calc(14 * var(--u))' }}>
-          <label className="section-label" htmlFor="playerNameInput">
-            {offlineMode ? 'Jugador 1' : 'Tu nombre'}
-          </label>
-          <input
-            id="playerNameInput"
-            className="toy-input"
-            value={playerName}
-            maxLength={22}
-            onChange={(e) => setPlayerName(e.target.value)}
-            placeholder="Tu nombre"
-          />
+        {/* Players count (2, 3, or 4 for both LAN and Offline) */}
+        <div>
+          <p className="section-label">Jugadores</p>
+          <div className="choice-row choice-row-3">
+            {([2, 3, 4] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`choice-pill ${maxPlayers === n ? 'selected' : ''}`}
+                onClick={() => {
+                  playUiTapSfx();
+                  setMaxPlayers(n);
+                }}
+              >
+                {n}
+                {maxPlayers === n && <span className="check-badge">✓</span>}
+              </button>
+            ))}
+          </div>
+        </div>
 
+        {/* Names (LAN host + room name OR Offline player slots with Human/Bot toggle) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'calc(12 * var(--u))' }}>
           {offlineMode ? (
-            <>
-              <label className="section-label" htmlFor="player2NameInput">
-                Jugador 2
-              </label>
-              <input
-                id="player2NameInput"
-                className="toy-input"
-                value={player2Name}
-                maxLength={22}
-                onChange={(e) => setPlayer2Name(e.target.value)}
-                placeholder="Jugador 2"
-              />
-            </>
+            offlineSlots.slice(0, maxPlayers).map((slot, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'calc(10 * var(--u))',
+                }}
+              >
+                <input
+                  aria-label={`Nombre jugador ${idx + 1}`}
+                  className="toy-input"
+                  style={{ flex: 1, minHeight: 'calc(78 * var(--u))' }}
+                  value={slot.name}
+                  maxLength={22}
+                  onChange={(e) => updateOfflineSlot(idx, { name: e.target.value })}
+                  placeholder={slot.isBot ? `Bot ${idx + 1}` : `Jugador ${idx + 1}`}
+                />
+                {idx === 0 ? (
+                  <span
+                    className="choice-pill selected"
+                    style={{
+                      minHeight: 'calc(78 * var(--u))',
+                      minWidth: 'calc(154 * var(--u))',
+                      padding: '0 calc(14 * var(--u))',
+                      fontSize: 'calc(22 * var(--u))',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    Humano
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className={`choice-pill ${slot.isBot ? 'selected' : ''}`}
+                    style={{
+                      minHeight: 'calc(78 * var(--u))',
+                      minWidth: 'calc(154 * var(--u))',
+                      padding: '0 calc(14 * var(--u))',
+                      fontSize: 'calc(22 * var(--u))',
+                    }}
+                    onClick={() => {
+                      playUiTapSfx();
+                      const nextBot = !slot.isBot;
+                      const isDefaultName =
+                        slot.name.startsWith('Bot ') || slot.name.startsWith('Jugador ');
+                      updateOfflineSlot(idx, {
+                        isBot: nextBot,
+                        ...(isDefaultName
+                          ? {
+                              name: nextBot
+                                ? DEFAULT_OFFLINE_SLOTS[idx]?.name ?? `Bot ${idx + 1}`
+                                : `Jugador ${idx + 1}`,
+                            }
+                          : {}),
+                      });
+                    }}
+                  >
+                    {slot.isBot ? '🤖 Bot' : 'Humano'}
+                  </button>
+                )}
+              </div>
+            ))
           ) : (
             <>
+              <label className="section-label" htmlFor="playerNameInput">
+                Tu nombre
+              </label>
+              <input
+                id="playerNameInput"
+                className="toy-input"
+                value={playerName}
+                maxLength={22}
+                onChange={(e) => setPlayerName(e.target.value)}
+                placeholder="Tu nombre"
+              />
               <label className="section-label" htmlFor="roomNameInput">
                 Nombre de la partida
               </label>
@@ -111,26 +211,6 @@ export const CreateMatchScreen: React.FC<Props> = ({ offlineMode = false, onBack
             </>
           )}
         </div>
-
-        {/* Players count (hidden in offline 2P test mode) */}
-        {!offlineMode && (
-          <div>
-            <p className="section-label">Jugadores</p>
-            <div className="choice-row choice-row-3">
-              {([2, 3, 4] as const).map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={`choice-pill ${maxPlayers === n ? 'selected' : ''}`}
-                  onClick={() => setMaxPlayers(n)}
-                >
-                  {n}
-                  {maxPlayers === n && <span className="check-badge">✓</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Time limit */}
         <div>

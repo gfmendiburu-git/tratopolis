@@ -1,7 +1,21 @@
 import React from 'react';
 import { getCityData } from '../../data';
-import { calculateNetWorth, type GameState } from '../../engine';
+import type { PropertyGroupId } from '../../data/types';
+import { calculateNetWorth, getGroupTiles, type GameState } from '../../engine';
 import { CardEmblem } from './Emblems';
+
+const GROUP_LABELS: Record<PropertyGroupId, string> = {
+  coral: 'Coral',
+  mint: 'Menta',
+  pink: 'Rosa',
+  orange: 'Naranja',
+  red: 'Rojo',
+  gold: 'Dorado',
+  green: 'Verde',
+  blue: 'Azul',
+  rail: 'Estaciones',
+  utility: 'Compañías',
+};
 
 interface Props {
   state: GameState;
@@ -33,6 +47,37 @@ export const ActionCardSheet: React.FC<Props> = ({
     const canAfford = currentPlayer.cash >= price;
     const titleFontSize = tile.name.length > 20 ? 'calc(30 * var(--u))' : 'calc(36 * var(--u))';
 
+    // Tactical group ownership breakdown for quick buy/auction decisions
+    let groupSummaryText = '';
+    let completesGroup = false;
+    if (tile.group) {
+      const groupTiles = getGroupTiles(city, tile.group);
+      const total = groupTiles.length;
+      let mine = 0;
+      const otherCounts = new Map<string, number>();
+      for (const gt of groupTiles) {
+        const ownerId = state.properties[gt.index]?.ownerId;
+        if (!ownerId) continue;
+        if (ownerId === currentPlayer.id) {
+          mine += 1;
+        } else {
+          otherCounts.set(ownerId, (otherCounts.get(ownerId) ?? 0) + 1);
+        }
+      }
+      const label = GROUP_LABELS[tile.group];
+      if (mine === total - 1 && otherCounts.size === 0) {
+        completesGroup = true;
+        groupSummaryText = `★ ¡Completa el grupo ${label} (${total}/${total})!`;
+      } else {
+        const parts: string[] = [`Tienes ${mine}/${total}`];
+        for (const [oid, count] of otherCounts.entries()) {
+          const otherName = state.players.find((p) => p.id === oid)?.name ?? 'Rival';
+          parts.push(`${otherName}: ${count}/${total}`);
+        }
+        groupSummaryText = `${label} · ${parts.join(' · ')}`;
+      }
+    }
+
     return (
       <div className="card-sheet-backdrop">
         <div className="action-card">
@@ -49,6 +94,12 @@ export const ActionCardSheet: React.FC<Props> = ({
           </div>
 
           <div className="action-card-body">
+            {groupSummaryText && (
+              <div className={`buy-group-banner ${completesGroup ? 'completes-group' : ''}`}>
+                {groupSummaryText}
+              </div>
+            )}
+
             {tile.group === 'rail' ? (
               <div className="rent-table">
                 <span>1 estación</span><span>25 €</span>

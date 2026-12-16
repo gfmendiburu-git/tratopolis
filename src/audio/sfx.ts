@@ -5,11 +5,39 @@
  * Zero external audio assets required; fails silently if Web Audio is unavailable.
  */
 
+const SFX_MUTE_STORAGE_KEY = 'tratopolis_sfx_muted';
+
 let sharedAudioCtx: AudioContext | null = null;
 let cachedNoiseBuffer: AudioBuffer | null = null;
+let sfxMutedCache: boolean | null = null;
+
+export function isSfxMuted(): boolean {
+  if (sfxMutedCache !== null) return sfxMutedCache;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      sfxMutedCache = window.localStorage.getItem(SFX_MUTE_STORAGE_KEY) === '1';
+      return sfxMutedCache;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  sfxMutedCache = false;
+  return false;
+}
+
+export function setSfxMuted(muted: boolean): void {
+  sfxMutedCache = muted;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SFX_MUTE_STORAGE_KEY, muted ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || isSfxMuted()) return null;
   const Ctor =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

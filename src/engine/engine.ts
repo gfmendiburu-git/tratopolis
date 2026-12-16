@@ -128,6 +128,7 @@ export function createInitialGameState(
     jailCards: [],
     bankrupt: false,
     doublesCount: 0,
+    ...(p.isBot ? { isBot: true } : {}),
   }));
 
   return {
