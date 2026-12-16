@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { playAuctionBidSfx, playUiTapSfx, playUiToggleSfx } from '../../audio/sfx';
 import { getCityData } from '../../data';
 import type { GameState } from '../../engine';
 import { CardEmblem } from './Emblems';
@@ -64,7 +65,10 @@ export const AuctionModal: React.FC<Props> = ({ state, canLocalAct, onBid, onPas
                   disabled={!canLocalAct || nextVal > maxCash}
                   className="toy-btn toy-btn-cream toy-btn-compact"
                   style={{ flex: 1 }}
-                  onClick={() => setBidAmount(nextVal)}
+                  onClick={() => {
+                    playUiTapSfx();
+                    setBidAmount(nextVal);
+                  }}
                 >
                   +{inc} €
                 </button>
@@ -90,7 +94,11 @@ export const AuctionModal: React.FC<Props> = ({ state, canLocalAct, onBid, onPas
               disabled={!canLocalAct || bidAmount < minNextBid || bidAmount > maxCash}
               className="toy-btn toy-btn-mint"
               style={{ fontSize: 'calc(26 * var(--u))' }}
-              onClick={() => currentBidder && onBid(currentBidder.id, bidAmount)}
+              onClick={() => {
+                if (!currentBidder) return;
+                playAuctionBidSfx(Math.max(1, Math.floor(bidAmount / 25)));
+                onBid(currentBidder.id, bidAmount);
+              }}
             >
               Pujar {bidAmount} €
             </button>
@@ -99,7 +107,11 @@ export const AuctionModal: React.FC<Props> = ({ state, canLocalAct, onBid, onPas
               disabled={!canLocalAct}
               className="toy-btn toy-btn-coral"
               style={{ fontSize: 'calc(26 * var(--u))' }}
-              onClick={() => currentBidder && onPass(currentBidder.id)}
+              onClick={() => {
+                if (!currentBidder) return;
+                playUiToggleSfx(false);
+                onPass(currentBidder.id);
+              }}
             >
               Retirarse
             </button>

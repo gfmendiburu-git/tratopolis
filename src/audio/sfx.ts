@@ -1,10 +1,12 @@
 /**
  * Unified lightweight procedural Web Audio SFX engine for Tratópolis.
- * Generates tactile toy sounds (dice rattle/bounces/doubles, footsteps, jump hops/landings,
- * and booster pack suspense/reveal) with zero external audio files and silent fallback.
+ * Uses acoustic filtered-noise percussion (for realistic footsteps, jump takeoffs/landings,
+ * wooden dice knocks, foil tears, and jail clangs) plus warm tonal marimba/coin chimes.
+ * Zero external audio assets required; fails silently if Web Audio is unavailable.
  */
 
 let sharedAudioCtx: AudioContext | null = null;
+let cachedNoiseBuffer: AudioBuffer | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -21,10 +23,209 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-/** Call inside user gesture handlers (e.g. tapping ¡TIRA!) to unlock WebView AudioContext early. */
+/** Reusable 1-second white noise buffer to avoid allocating AudioBuffers on every footstep */
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (cachedNoiseBuffer && cachedNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return cachedNoiseBuffer;
+  }
+  const len = ctx.sampleRate;
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  cachedNoiseBuffer = buf;
+  return buf;
+}
+
+/** Plays a shaped filtered noise burst — the core building block of realistic percussion/foley */
+function triggerNoiseBurst(
+  ctx: AudioContext,
+  opts: {
+    startOffset?: number;
+    duration: number;
+    filterType: BiquadFilterType;
+    freqStart: number;
+    freqEnd?: number;
+    q?: number;
+    volume: number;
+    attack?: number;
+  },
+): void {
+  const now = ctx.currentTime + (opts.startOffset ?? 0);
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+  // Start from random offset inside the 1s buffer so repeated hits never sound identical
+  const randomOffset = Math.random() * Math.max(0.05, 0.9 - opts.duration);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = opts.filterType;
+  filter.Q.value = opts.q ?? 1.2;
+  filter.frequency.setValueAtTime(opts.freqStart, now);
+  if (opts.freqEnd && opts.freqEnd !== opts.freqStart) {
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(30, opts.freqEnd),
+      now + opts.duration,
+    );
+  }
+
+  const gain = ctx.createGain();
+  const attack = opts.attack ?? 0.003;
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(opts.volume, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+
+  src.start(now, randomOffset, opts.duration + 0.02);
+  src.stop(now + opts.duration + 0.02);
+}
+
+/** Call inside user gesture handlers to unlock WebView AudioContext early. */
 export function unlockAudio(): void {
   try {
     getAudioContext();
+  } catch {
+    // Silent fallback
+  }
+}
+
+/* ==================== UI & NAVIGATION SOUNDS ==================== */
+
+/** Crisp, friendly toy-plastic button click */
+export function playUiTapSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.042);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.052);
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Soft toggle pop (overview map, switches, tabs) */
+export function playUiToggleSfx(active: boolean): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(active ? 440 : 540, now);
+    osc.frequency.exponentialRampToValueAtTime(active ? 680 : 380, now + 0.065);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.07, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Quick air swish when browsing characters in lobby */
+export function playCharacterSwitchSfx(dir: 1 | -1 = 1): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    triggerNoiseBurst(ctx, {
+      duration: 0.085,
+      filterType: 'bandpass',
+      freqStart: dir > 0 ? 700 : 1400,
+      freqEnd: dir > 0 ? 1800 : 650,
+      q: 1.8,
+      volume: 0.09,
+      attack: 0.012,
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Cheerful 2-note ready confirmation in lobby */
+export function playReadySfx(ready: boolean): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = ready ? [523.25, 783.99] : [493.88, 392.0];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.21);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Soft cardstock flick when a property/tax card sheet slides up */
+export function playCardSlideSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    triggerNoiseBurst(ctx, {
+      duration: 0.11,
+      filterType: 'bandpass',
+      freqStart: 1200,
+      freqEnd: 2900,
+      q: 1.4,
+      volume: 0.1,
+      attack: 0.015,
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Gentle marimba pass note when ending turn */
+export function playTurnPassSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [440, 554.37].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.06, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
   } catch {
     // Silent fallback
   }
@@ -54,28 +255,15 @@ export function playDiceThrowSfx(): void {
       osc.stop(now + offset + 0.04);
     });
 
-    // Soft air toss whoosh
-    const len = Math.floor(ctx.sampleRate * 0.14);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const p = i / len;
-      data[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI);
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(750, now);
-    filter.frequency.exponentialRampToValueAtTime(1650, now + 0.13);
-    filter.Q.value = 1.4;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.07, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    noise.connect(filter);
-    filter.connect(g);
-    g.connect(ctx.destination);
-    noise.start(now);
+    triggerNoiseBurst(ctx, {
+      duration: 0.14,
+      filterType: 'bandpass',
+      freqStart: 720,
+      freqEnd: 1680,
+      q: 1.4,
+      volume: 0.075,
+      attack: 0.03,
+    });
   } catch {
     // Silent fallback
   }
@@ -88,7 +276,6 @@ export function playDiceImpactSfx(strength: number, impactIndex: number): void {
     if (!ctx) return;
     const now = ctx.currentTime;
     const s = Math.max(0.12, Math.min(1.0, strength));
-    // Slight deterministic pitch variation per bounce so consecutive taps feel organic
     const pitchVar = 0.92 + ((impactIndex * 37) % 19) * 0.01;
 
     // 1. Hollow warm toy-board knock
@@ -149,106 +336,438 @@ export function playDiceSettledSfx(isDouble: boolean): void {
   }
 }
 
-/* ==================== CHARACTER MOVEMENT SOUNDS ==================== */
+/* ==================== REALISTIC FOOTSTEPS & JUMPS (FOLEY PERCUSSION) ==================== */
 
-/** Playful soft toy footstep tap (alternating slightly left/right pitch) */
+/**
+ * Acoustic miniature shoe footstep on stone/wood board:
+ * Pure filtered-noise heel thud + crisp sole tap (NO musical sine beep!)
+ * alternating left/right timbre so consecutive steps sound genuinely like walking/running.
+ */
 export function playFootstepSfx(isRunning: boolean, stepCounter: number): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    const lr = stepCounter % 2 === 0 ? 1.0 : 1.08;
+    const isLeft = stepCounter % 2 === 0;
+    const timbre = isLeft ? 1.0 : 1.14;
+    const intensity = isRunning ? 1.15 : 0.9;
 
-    // Soft padded sole tap
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    const baseFreq = (isRunning ? 245 : 210) * lr;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(92, now + 0.048);
+    // 1. Dull low-mid heel thud against the board
+    triggerNoiseBurst(ctx, {
+      duration: 0.036,
+      filterType: 'lowpass',
+      freqStart: 360 * timbre,
+      freqEnd: 130,
+      q: 0.9,
+      volume: 0.22 * intensity,
+      attack: 0.002,
+    });
 
-    const vol = isRunning ? 0.09 : 0.072;
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.054);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
-
-    // Subtle crisp board-surface scuff
-    const len = Math.floor(ctx.sampleRate * 0.028);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = isRunning ? 1500 : 1150;
-    filter.Q.value = 1.8;
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(isRunning ? 0.045 : 0.032, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(now);
+    // 2. Crisp dry sole-on-cobble tap (delayed 4ms like heel-to-toe roll)
+    triggerNoiseBurst(ctx, {
+      startOffset: 0.004,
+      duration: 0.028,
+      filterType: 'bandpass',
+      freqStart: (isRunning ? 2150 : 1750) * timbre,
+      freqEnd: 1100 * timbre,
+      q: 1.4,
+      volume: 0.12 * intensity,
+      attack: 0.002,
+    });
   } catch {
     // Silent fallback
   }
 }
 
-/** Cute springy toy hop push-off sound */
+/**
+ * Natural physical jump push-off:
+ * Quick shoe push-scuff + rising breathy cloth/air "fwoop!" whoosh (NO cartoon sine siren!).
+ */
 export function playJumpTakeoffSfx(): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(540, now + 0.12);
+    // 1. Brisk shoe push-off scuff on the tile
+    triggerNoiseBurst(ctx, {
+      duration: 0.045,
+      filterType: 'bandpass',
+      freqStart: 1350,
+      freqEnd: 2400,
+      q: 1.2,
+      volume: 0.13,
+      attack: 0.003,
+    });
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.095, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    // 2. Crisp upward air/cloth whoosh as the character launches into the hop
+    triggerNoiseBurst(ctx, {
+      startOffset: 0.012,
+      duration: 0.13,
+      filterType: 'bandpass',
+      freqStart: 420,
+      freqEnd: 1950,
+      q: 2.1,
+      volume: 0.16,
+      attack: 0.025,
+    });
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.15);
+    // 3. Very short, damped low-body push thump underneath (adds physical weight)
+    triggerNoiseBurst(ctx, {
+      duration: 0.055,
+      filterType: 'lowpass',
+      freqStart: 280,
+      freqEnd: 120,
+      q: 1.0,
+      volume: 0.18,
+      attack: 0.004,
+    });
   } catch {
     // Silent fallback
   }
 }
 
-/** Soft cushioned toy landing thump on the next tile */
+/**
+ * Physical two-foot landing thump on the next board tile:
+ * Punchy low board thud + micro-staggered twin-sole plant tap.
+ */
 export function playJumpLandSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    // 1. Solid muffled board impact thump
+    triggerNoiseBurst(ctx, {
+      duration: 0.072,
+      filterType: 'lowpass',
+      freqStart: 320,
+      freqEnd: 95,
+      q: 1.1,
+      volume: 0.3,
+      attack: 0.002,
+    });
+
+    // 2. First foot crisp plant
+    triggerNoiseBurst(ctx, {
+      duration: 0.032,
+      filterType: 'bandpass',
+      freqStart: 1650,
+      freqEnd: 900,
+      q: 1.3,
+      volume: 0.15,
+      attack: 0.002,
+    });
+
+    // 3. Second foot micro-staggered settle (18ms later) — makes landing unmistakably real!
+    triggerNoiseBurst(ctx, {
+      startOffset: 0.018,
+      duration: 0.03,
+      filterType: 'bandpass',
+      freqStart: 1320,
+      freqEnd: 780,
+      q: 1.4,
+      volume: 0.11,
+      attack: 0.002,
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/* ==================== ECONOMY, BUILDING, JAIL & AUCTION SOUNDS ==================== */
+
+/** Bright metallic gold coin clink-clink on receiving money */
+export function playCashGainSfx(): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
     const now = ctx.currentTime;
 
+    const pingCoin = (offset: number, baseFreq: number, vol: number) => {
+      [1, 1.505].forEach((mult, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        const t = now + offset;
+        osc.frequency.setValueAtTime(baseFreq * mult, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(i === 0 ? vol : vol * 0.45, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + (i === 0 ? 0.24 : 0.16));
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.26);
+      });
+    };
+
+    pingCoin(0, 1760, 0.085);
+    pingCoin(0.068, 2349.3, 0.095);
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Festive 3-coin cascade when passing Salida (+200 €) or winning Parking Pot */
+export function playPassedStartSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = [1318.5, 1567.98, 2093.0, 2637.0];
+    freqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.058;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.28);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Warm soft descending register tone when paying rent, taxes, or fines */
+export function playCashLossSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [392.0, 311.13].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.075;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.92, t + 0.16);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Upbeat property deed stamp + warm major chord when buying a street/station/utility */
+export function playBuyPropertySfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Crisp stamp thud
+    triggerNoiseBurst(ctx, {
+      duration: 0.045,
+      filterType: 'lowpass',
+      freqStart: 420,
+      freqEnd: 140,
+      volume: 0.18,
+    });
+
+    // Warm celebratory triad
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + 0.025 + i * 0.055;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Wooden toy hammer double-tap + rising chime when building a house or hotel */
+export function playBuildHouseSfx(isHotel = false): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Two crisp wooden hammer knocks
+    [0, 0.085].forEach((off, idx) => {
+      triggerNoiseBurst(ctx, {
+        startOffset: off,
+        duration: 0.036,
+        filterType: 'bandpass',
+        freqStart: idx === 0 ? 1100 : 1450,
+        freqEnd: 650,
+        q: 1.6,
+        volume: 0.18,
+      });
+    });
+
+    // Sparkly pop chime (extra rich chord for Hotel!)
+    const notes = isHotel ? [587.33, 739.99, 880, 1174.66] : [587.33, 880];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + 0.14 + i * 0.05;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Crisp cash-drawer slide for selling a building or mortgaging */
+export function playSellOrMortgageSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    triggerNoiseBurst(ctx, {
+      duration: 0.09,
+      filterType: 'bandpass',
+      freqStart: 1800,
+      freqEnd: 900,
+      q: 1.5,
+      volume: 0.12,
+    });
+    playCashGainSfx();
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Metallic prison-gate CLANG when sent to jail */
+export function playJailSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Metallic clank noise burst
+    triggerNoiseBurst(ctx, {
+      duration: 0.18,
+      filterType: 'bandpass',
+      freqStart: 1900,
+      freqEnd: 750,
+      q: 4.5,
+      volume: 0.22,
+      attack: 0.002,
+    });
+
+    // Resonant iron-bar inharmonic ring
+    [220, 311, 466].forEach((f) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = f * 2.1;
+      filter.Q.value = 3.2;
+
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, now + 0.35);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.06, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.38);
+
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Bright auction bell ding (rises gently in pitch with higher bids!) */
+export function playAuctionBidSfx(bidCount = 1): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitch = Math.min(1.5, 1 + bidCount * 0.045);
+
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(215, now);
-    osc.frequency.exponentialRampToValueAtTime(76, now + 0.075);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.135, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880 * pitch, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.095, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g);
+    g.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.24);
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Wooden auction gavel double-knock + victory chord */
+export function playAuctionWonSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    [0, 0.13].forEach((off) => {
+      triggerNoiseBurst(ctx, {
+        startOffset: off,
+        duration: 0.05,
+        filterType: 'lowpass',
+        freqStart: 480,
+        freqEnd: 130,
+        volume: 0.26,
+      });
+    });
+    playBuyPropertySfx();
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Joyous victory fanfare on Game Over */
+export function playVictoryFanfareSfx(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [
+      { f: 523.25, t: 0, d: 0.14 },
+      { f: 659.25, t: 0.12, d: 0.14 },
+      { f: 783.99, t: 0.24, d: 0.16 },
+      { f: 1046.5, t: 0.4, d: 0.55 },
+    ];
+    notes.forEach(({ f, t, d }) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + t);
+      g.gain.setValueAtTime(0.001, now + t);
+      g.gain.linearRampToValueAtTime(0.11, now + t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, now + t + d);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + t);
+      osc.stop(now + t + d + 0.04);
+    });
   } catch {
     // Silent fallback
   }
@@ -296,31 +815,15 @@ export function playPackRipSfx(): void {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    const length = Math.floor(ctx.sampleRate * 0.22);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      const env = Math.pow(1 - i / length, 1.4);
-      data[i] = (Math.random() * 2 - 1) * env;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2400, now);
-    filter.frequency.exponentialRampToValueAtTime(5200, now + 0.18);
-    filter.Q.value = 1.6;
-
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.22, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(ctx.destination);
-    noise.start(now);
+    triggerNoiseBurst(ctx, {
+      duration: 0.22,
+      filterType: 'bandpass',
+      freqStart: 2400,
+      freqEnd: 5200,
+      q: 1.6,
+      volume: 0.22,
+      attack: 0.004,
+    });
 
     const pop = ctx.createOscillator();
     const popGain = ctx.createGain();

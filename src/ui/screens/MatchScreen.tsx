@@ -7,7 +7,22 @@ import {
   type GameEvent,
   type GameState,
 } from '../../engine';
-import { unlockAudio } from '../../audio/sfx';
+import {
+  playAuctionWonSfx,
+  playBuildHouseSfx,
+  playBuyPropertySfx,
+  playCardSlideSfx,
+  playCashGainSfx,
+  playCashLossSfx,
+  playJailSfx,
+  playPassedStartSfx,
+  playSellOrMortgageSfx,
+  playTurnPassSfx,
+  playUiTapSfx,
+  playUiToggleSfx,
+  playVictoryFanfareSfx,
+  unlockAudio,
+} from '../../audio/sfx';
 import { BoardSceneController } from '../../scene';
 import { ActionCardSheet } from '../components/ActionCardSheet';
 import { AuctionModal } from '../components/AuctionModal';
@@ -256,6 +271,7 @@ export const MatchScreen: React.FC<Props> = ({
         passStartTriggered = true;
         setPresentedState((prev) => applyCashEntriesToSnapshot(prev, plan.passStartCash));
         emitFloatingCash(plan.passStartCash);
+        playPassedStartSfx();
       };
 
       const finishSequence = () => {
@@ -266,10 +282,29 @@ export const MatchScreen: React.FC<Props> = ({
         if (!passStartTriggered && plan.passStartCash.length > 0) {
           passStartTriggered = true;
           emitFloatingCash(plan.passStartCash);
+          playPassedStartSfx();
         }
         if (plan.arrivalCash.length > 0) {
           emitFloatingCash(plan.arrivalCash);
         }
+
+        // Synced arrival SFX (never fires before character lands!)
+        if (latest.phase === 'game_over') {
+          playVictoryFanfareSfx();
+        } else if (plan.arrivalNotice?.tone === 'jail') {
+          playJailSfx();
+        } else if (plan.arrivalNotice?.tone === 'gain') {
+          playPassedStartSfx();
+        } else if (plan.arrivalNotice?.tone === 'loss') {
+          playCashLossSfx();
+        } else if (latest.phase === 'buy_decision' || latest.phase === 'tax_choice') {
+          playCardSlideSfx();
+        } else if (plan.arrivalCash.length > 0) {
+          const hasPositive = plan.arrivalCash.some((c) => c.amount > 0);
+          if (hasPositive) playCashGainSfx();
+          else playCashLossSfx();
+        }
+
         if (plan.arrivalNotice) {
           const notice = plan.arrivalNotice;
           setArrivalNotice(notice);
@@ -346,11 +381,38 @@ export const MatchScreen: React.FC<Props> = ({
     if (plan.arrivalCash.length > 0) {
       emitFloatingCash(plan.arrivalCash);
     }
+
+    // Event-driven SFX for immediate non-travel actions
+    if (freshEvents.length > 0) {
+      if (freshEvents.some((e) => e.type === 'game_over')) {
+        playVictoryFanfareSfx();
+      } else if (freshEvents.some((e) => e.type === 'auction_won')) {
+        playAuctionWonSfx();
+      } else if (freshEvents.some((e) => e.type === 'property_bought' || e.type === 'trade_accepted')) {
+        playBuyPropertySfx();
+      } else if (freshEvents.some((e) => e.type === 'built')) {
+        const builtEv = freshEvents.find((e) => e.type === 'built');
+        const level =
+          builtEv?.tileIndex !== undefined ? state.properties[builtEv.tileIndex]?.level ?? 1 : 1;
+        playBuildHouseSfx(level >= 5);
+      } else if (freshEvents.some((e) => e.type === 'sold_building' || e.type === 'mortgaged')) {
+        playSellOrMortgageSfx();
+      } else if (freshEvents.some((e) => e.type === 'sent_to_jail')) {
+        playJailSfx();
+      } else if (freshEvents.some((e) => e.type === 'turn_started')) {
+        playTurnPassSfx();
+      } else if (plan.arrivalCash.length > 0) {
+        const net = plan.arrivalCash.reduce((acc, c) => acc + c.amount, 0);
+        if (net > 0) playCashGainSfx();
+        else if (net < 0) playCashLossSfx();
+      }
+    }
   }, [state, lastEvents, emitFloatingCash, scheduleTimer]);
 
   const toggleOverview = () => {
     setOverview((prev) => {
       const next = !prev;
+      playUiToggleSfx(next);
       controllerRef.current?.setOverviewMode(next);
       return next;
     });
@@ -689,7 +751,10 @@ export const MatchScreen: React.FC<Props> = ({
                 disabled={!canLocalAct}
                 className="toy-btn toy-btn-coral"
                 style={{ flex: 1, fontSize: 'calc(27 * var(--u))' }}
-                onClick={() => setMgmtOpen(true)}
+                onClick={() => {
+                  playUiTapSfx();
+                  setMgmtOpen(true);
+                }}
               >
                 Resolver deuda ({state.debt.amount} €)
               </button>
@@ -700,7 +765,10 @@ export const MatchScreen: React.FC<Props> = ({
                 type="button"
                 className="toy-btn toy-btn-cyan"
                 style={{ minWidth: 'calc(200 * var(--u))', fontSize: 'calc(28 * var(--u))' }}
-                onClick={() => setMgmtOpen(true)}
+                onClick={() => {
+                  playUiTapSfx();
+                  setMgmtOpen(true);
+                }}
               >
                 Gestión
               </button>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { playUiTapSfx } from '../../audio/sfx';
 import { HomeDioramaIllustration } from '../components/Emblems';
 
 interface Props {
@@ -23,13 +24,34 @@ export const HomeScreen: React.FC<Props> = ({ onCreateMatch, onJoinMatch, onOffl
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'calc(18 * var(--u))' }}>
-          <button type="button" className="toy-btn toy-btn-purple" onClick={onCreateMatch}>
+          <button
+            type="button"
+            className="toy-btn toy-btn-purple"
+            onClick={() => {
+              playUiTapSfx();
+              onCreateMatch();
+            }}
+          >
             Crear partida
           </button>
-          <button type="button" className="toy-btn toy-btn-cyan" onClick={onJoinMatch}>
+          <button
+            type="button"
+            className="toy-btn toy-btn-cyan"
+            onClick={() => {
+              playUiTapSfx();
+              onJoinMatch();
+            }}
+          >
             Unirse a partida
           </button>
-          <button type="button" className="toy-btn toy-btn-gold" onClick={onOfflineTest}>
+          <button
+            type="button"
+            className="toy-btn toy-btn-gold"
+            onClick={() => {
+              playUiTapSfx();
+              onOfflineTest();
+            }}
+          >
             Pruebas offline
           </button>
         </div>

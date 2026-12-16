@@ -1,5 +1,6 @@
 import React from 'react';
 import { resourceManager } from '../../assets';
+import { playCharacterSwitchSfx, playReadySfx, playUiTapSfx } from '../../audio/sfx';
 import type { LobbyState } from '../../net';
 import { CharacterPreviewCanvas } from '../components/CharacterPreviewCanvas';
 
@@ -43,6 +44,7 @@ export const LobbyScreen: React.FC<Props> = ({
       const nextIdx = (startIdx + direction * offset + characters.length) % characters.length;
       const candidate = characters[nextIdx];
       if (!takenByOthers.has(candidate.id)) {
+        playCharacterSwitchSfx(direction);
         onSelectCharacter(candidate.id);
         return;
       }
@@ -56,7 +58,14 @@ export const LobbyScreen: React.FC<Props> = ({
 
       <div className="menu-scroll-content" style={{ justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'calc(12 * var(--u))' }}>
-          <button type="button" className="toy-btn toy-btn-cream toy-btn-compact" onClick={onLeave}>
+          <button
+            type="button"
+            className="toy-btn toy-btn-cream toy-btn-compact"
+            onClick={() => {
+              playUiTapSfx();
+              onLeave();
+            }}
+          >
             ← Salir
           </button>
           <div style={{ textAlign: 'right', minWidth: 0 }}>
@@ -150,7 +159,10 @@ export const LobbyScreen: React.FC<Props> = ({
                     type="button"
                     className={`choice-pill ${p.id === activePlayerId ? 'selected' : ''}`}
                     style={{ minHeight: 'calc(76 * var(--u))', fontSize: 'calc(24 * var(--u))' }}
-                    onClick={() => onSwitchOfflinePlayer(p.id)}
+                    onClick={() => {
+                      playUiTapSfx();
+                      onSwitchOfflinePlayer(p.id);
+                    }}
                   >
                     <span>{p.name}</span>
                     {p.ready && <span className="check-badge">✓</span>}
@@ -216,7 +228,11 @@ export const LobbyScreen: React.FC<Props> = ({
               <button
                 type="button"
                 className={`toy-btn ${currentPlayer?.ready ? 'toy-btn-mint' : 'toy-btn-purple'}`}
-                onClick={() => onToggleReady(!currentPlayer?.ready)}
+                onClick={() => {
+                  const nextReady = !currentPlayer?.ready;
+                  playReadySfx(nextReady);
+                  onToggleReady(nextReady);
+                }}
               >
                 {currentPlayer?.ready ? '✓ Listo (esperando)' : '¡Listo!'}
               </button>
