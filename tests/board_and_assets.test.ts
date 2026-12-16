@@ -15,6 +15,7 @@ import {
 import { CameraDirector, computeOverviewFitDistance } from '../src/scene/cameraDirector';
 import {
   buildCharacterMovementPlan,
+  computeBystanderSidestep,
   sampleMovementPlan,
 } from '../src/scene/characterMotion';
 import { COLOR_GRADING_FRAGMENT_SHADER } from '../src/scene/colorGrading';
@@ -523,6 +524,84 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
     director.resetOverview();
     expect(director.getOverviewState()).toEqual({ panX: 0, panZ: 0, zoom: 1.0 });
   });
+
+  it('steps stationary bystanders smoothly aside so passing characters never clip through them', () => {
+    const layout = buildBoardLayout();
+
+    // Case 1: Mover travels straight tiles 1 -> 5 past a bystander standing on tile 3
+    const bystanderTile3 = layout[3];
+    const restPos3 = bystanderTile3.center.clone().setY(0.09);
+    const straightPlan = buildCharacterMovementPlan({
+      tileIndices: [1, 2, 3, 4, 5],
+      layout,
+      startPos: layout[1].center.clone().setY(0.09),
+      endPos: layout[5].center.clone().setY(0.09),
+      style: 'jump',
+      directToJail: false,
+    });
+
+    let minClearanceStraight = Infinity;
+    let maxStepMagStraight = 0;
+    const sidestepCurrent = new THREE.Vector3();
+    const dt = 1 / 60;
+    const alpha = 1 - Math.exp(-13.5 * dt);
+
+    for (let t = 0; t <= straightPlan.totalDuration; t += dt) {
+      const sample = sampleMovementPlan(straightPlan, t);
+      const res = computeBystanderSidestep(restPos3, bystanderTile3, sample.position);
+      sidestepCurrent.lerp(res.offset, alpha);
+
+      const bystanderPos = restPos3.clone().add(sidestepCurrent);
+      const sep = Math.hypot(
+        sample.position.x - bystanderPos.x,
+        sample.position.z - bystanderPos.z,
+      );
+      minClearanceStraight = Math.min(minClearanceStraight, sep);
+      maxStepMagStraight = Math.max(maxStepMagStraight, sidestepCurrent.length());
+
+      // On straight tile, sidestep moves INWARD (away from outer building strip)
+      if (res.weight > 0.5) {
+        expect(res.offset.dot(bystanderTile3.outwardNormal)).toBeLessThan(-0.3);
+      }
+    }
+
+    // Characters NEVER intersect (minimum separation >= 0.60u across entire pass!)
+    expect(minClearanceStraight).toBeGreaterThanOrEqual(0.6);
+    expect(maxStepMagStraight).toBeGreaterThan(0.6);
+
+    // Once mover is settled at tile 5 (4u away), bystander returns cleanly to tile center
+    const afterPass = computeBystanderSidestep(restPos3, bystanderTile3, layout[5].center);
+    expect(afterPass.weight).toBe(0);
+    expect(afterPass.offset.length()).toBe(0);
+
+    // Case 2: Mover rounds corner tile 10 (tiles 8 -> 12) past a bystander standing at corner 10
+    const cornerTile = layout[10];
+    const cornerRest = cornerTile.center.clone().setY(0.09);
+    const cornerPlan = buildCharacterMovementPlan({
+      tileIndices: [8, 9, 10, 11, 12],
+      layout,
+      startPos: layout[8].center.clone().setY(0.09),
+      endPos: layout[12].center.clone().setY(0.09),
+      style: 'walk',
+      directToJail: false,
+    });
+
+    let minClearanceCorner = Infinity;
+    const cornerStep = new THREE.Vector3();
+    for (let t = 0; t <= cornerPlan.totalDuration; t += dt) {
+      const sample = sampleMovementPlan(cornerPlan, t);
+      const res = computeBystanderSidestep(cornerRest, cornerTile, sample.position);
+      cornerStep.lerp(res.offset, alpha);
+      const bystanderPos = cornerRest.clone().add(cornerStep);
+      const sep = Math.hypot(
+        sample.position.x - bystanderPos.x,
+        sample.position.z - bystanderPos.z,
+      );
+      minClearanceCorner = Math.min(minClearanceCorner, sep);
+    }
+    expect(minClearanceCorner).toBeGreaterThanOrEqual(0.54);
+  });
 });
+
 
 

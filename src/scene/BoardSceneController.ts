@@ -20,6 +20,7 @@ import {
 import { CameraDirector, type CameraTravelInput } from './cameraDirector';
 import {
   buildCharacterMovementPlan,
+  computeBystanderSidestep,
   sampleMovementPlan,
   type CharacterMovementPlan,
 } from './characterMotion';
@@ -58,6 +59,8 @@ interface CharacterVisualEntry {
   currentTile: number;
   currentYaw: number;
   targetPos: THREE.Vector3;
+  restPos: THREE.Vector3;
+  sidestepOffset: THREE.Vector3;
 }
 
 interface ActiveMoveAnimation {
@@ -448,6 +451,8 @@ export class BoardSceneController {
           currentTile: p.position,
           currentYaw: Math.atan2(tf.forwardTangent.x, tf.forwardTangent.z),
           targetPos: container.position.clone(),
+          restPos: container.position.clone(),
+          sidestepOffset: new THREE.Vector3(0, 0, 0),
         };
         this.characters.set(p.id, entry);
 
@@ -473,11 +478,16 @@ export class BoardSceneController {
       entry.targetPos.set(tf.center.x + offset.x, 0.09, tf.center.z + offset.z);
 
       if (skipMovedPlayerId !== p.id && this.activeMove?.playerId !== p.id) {
+        const tileChanged = entry.currentTile !== p.position;
         entry.currentTile = p.position;
-        entry.container.position.copy(entry.targetPos);
-        const desiredYaw = Math.atan2(tf.forwardTangent.x, tf.forwardTangent.z);
-        entry.currentYaw = desiredYaw;
-        entry.container.rotation.y = desiredYaw;
+        if (tileChanged) {
+          entry.restPos.copy(entry.targetPos);
+          entry.sidestepOffset.set(0, 0, 0);
+          entry.container.position.copy(entry.targetPos);
+          const desiredYaw = Math.atan2(tf.forwardTangent.x, tf.forwardTangent.z);
+          entry.currentYaw = desiredYaw;
+          entry.container.rotation.y = desiredYaw;
+        }
       }
     }
 
@@ -750,6 +760,8 @@ export class BoardSceneController {
         mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
       }
       entry.currentTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
+      entry.restPos.copy(mv.endPos);
+      entry.sidestepOffset.set(0, 0, 0);
       entry.container.position.copy(mv.endPos);
       entry.container.scale.set(1, 1, 1);
       entry.instance.setAnimationState('idle');
@@ -767,6 +779,57 @@ export class BoardSceneController {
       curvature: sample.curvature,
       backward: mv.backward,
     };
+  }
+
+  private updateBystanders(
+    dt: number,
+    moverPos: THREE.Vector3 | null,
+    moverId: string | null,
+  ): void {
+    const restAlpha = 1 - Math.exp(-9.0 * dt);
+    const stepAlpha = 1 - Math.exp(-13.5 * dt);
+    const yawAlpha = 1 - Math.exp(-10.0 * dt);
+
+    for (const entry of this.characters.values()) {
+      if (!entry.container.visible || entry.playerId === moverId) continue;
+
+      const tile = this.layout[entry.currentTile];
+      if (!tile) continue;
+
+      // Smoothly converge home restPos toward targetPos (e.g. when sharing/leaving a tile)
+      entry.restPos.lerp(entry.targetPos, restAlpha);
+
+      // Compute lateral yield offset when an active mover passes nearby
+      const yieldInfo = moverPos
+        ? computeBystanderSidestep(entry.restPos, tile, moverPos)
+        : { offset: new THREE.Vector3(0, 0, 0), weight: 0 };
+
+      entry.sidestepOffset.lerp(yieldInfo.offset, stepAlpha);
+
+      const prevX = entry.container.position.x;
+      const prevZ = entry.container.position.z;
+      const nextX = entry.restPos.x + entry.sidestepOffset.x;
+      const nextZ = entry.restPos.z + entry.sidestepOffset.z;
+      entry.container.position.set(nextX, 0.09, nextZ);
+
+      const movedSpeed = Math.hypot(nextX - prevX, nextZ - prevZ) / Math.max(0.001, dt);
+      entry.instance.setAnimationState(movedSpeed > 0.14 ? 'walk' : 'idle');
+
+      // Face toward the passing runner while stepping aside, then smoothly back along track
+      let desiredYaw = Math.atan2(tile.forwardTangent.x, tile.forwardTangent.z);
+      if (moverPos && yieldInfo.weight > 0.08) {
+        const lookDx = moverPos.x - nextX;
+        const lookDz = moverPos.z - nextZ;
+        if (lookDx * lookDx + lookDz * lookDz > 1e-4) {
+          desiredYaw = Math.atan2(lookDx, lookDz);
+        }
+      }
+      let diff = desiredYaw - entry.currentYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      entry.currentYaw += diff * yawAlpha;
+      entry.container.rotation.y = entry.currentYaw;
+    }
   }
 
   private updateCamera(dt: number, travel: CameraTravelInput | null): void {
@@ -845,8 +908,10 @@ export class BoardSceneController {
       }
     }
 
-    // Update character movement & idle/walk/run/jump rigs
+    // Update character movement, dynamic bystander sidestepping, & animation rigs
+    const moverId = this.activeMove?.playerId ?? null;
     const moveInfo = this.updateMove(dt);
+    this.updateBystanders(dt, moveInfo ? moveInfo.position : null, moverId);
     for (const entry of this.characters.values()) {
       entry.instance.update(dt, this.elapsedSec);
     }

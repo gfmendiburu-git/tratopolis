@@ -1352,24 +1352,44 @@ input {
   animation: packLightBurst 0.68s ease-out forwards;
 }
 
+.pack-heartbeat-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(360 * var(--u));
+  height: calc(360 * var(--u));
+  transform: translate(-50%, -50%) scale(0.5);
+  border-radius: 50%;
+  border: calc(6 * var(--u)) solid rgba(255, 224, 118, 0.9);
+  box-shadow: 0 0 calc(26 * var(--u)) rgba(255, 211, 78, 0.65);
+  z-index: 6;
+  pointer-events: none;
+  animation: packHeartbeatRing 0.56s ease-out forwards;
+}
+
+.pack-theme-community .pack-heartbeat-ring {
+  border-color: rgba(164, 110, 255, 0.92);
+  box-shadow: 0 0 calc(26 * var(--u)) rgba(36, 202, 250, 0.6);
+}
+
 .pack-flip-flash {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: calc(640 * var(--u));
-  height: calc(640 * var(--u));
+  width: calc(660 * var(--u));
+  height: calc(660 * var(--u));
   transform: translate(-50%, -50%) scale(0.3);
   border-radius: 50%;
   z-index: 8;
   pointer-events: none;
   background: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(255, 211, 78, 0.72) 34%,
-    rgba(139, 45, 245, 0.25) 58%,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 211, 78, 0.78) 34%,
+    rgba(139, 45, 245, 0.28) 58%,
     transparent 76%
   );
-  animation: packFlipBurst 0.85s ease-out 0.34s forwards;
+  animation: packFlipBurst 0.65s ease-out 0.14s forwards;
   opacity: 0;
 }
 
@@ -1405,7 +1425,7 @@ input {
   border-radius: 0;
 }
 
-/* 3D Emerging (Face-Down Suspense) -> Flipping Card */
+/* Peeking inside torn pack -> Rising face-down -> Heartbeats + 3D wind-up -> Snappy Whip-Flip */
 .pack-card-lift {
   position: absolute;
   left: 50%;
@@ -1414,30 +1434,54 @@ input {
   z-index: 9;
   perspective: 1400px;
   transition:
-    transform 0.62s cubic-bezier(0.18, 1.08, 0.32, 1),
-    opacity 0.32s ease;
+    transform 0.48s cubic-bezier(0.18, 1.12, 0.32, 1),
+    opacity 0.26s ease;
 }
 
 .pack-card-lift.card-hidden {
   opacity: 0;
+  z-index: 4;
   pointer-events: none;
-  transform: translate(-50%, calc(-38% + 76 * var(--u))) scale(0.46);
+  transform: translate(-50%, calc(-44% + 36 * var(--u))) scale(0.52);
+}
+
+/* Immediately peeks up from INSIDE the ripped pack mouth (z-index 4 = behind front foil body!) */
+.pack-card-lift.card-peeking {
+  opacity: 1;
+  z-index: 4;
+  pointer-events: none;
+  transform: translate(-50%, calc(-56% - 44 * var(--u))) scale(0.56);
 }
 
 .pack-card-lift.card-emerging {
   opacity: 1;
-  transform: translate(-50%, -52%) scale(0.96);
-  animation: cardSuspenseHover 1.45s ease-in-out forwards;
+  z-index: 9;
+  cursor: pointer;
+  transform: translate(-50%, -52%) scale(0.95);
+}
+
+.pack-card-lift.card-emerging.hb-1 {
+  transform: translate(-50%, -52%) scale(1.0);
+  animation: cardHeartbeatPulse 0.36s cubic-bezier(0.22, 1.35, 0.4, 1);
+}
+
+.pack-card-lift.card-emerging.hb-2 {
+  transform: translate(-50%, -52%) scale(1.04);
+  animation: cardHeartbeatPulseStrong 0.38s cubic-bezier(0.22, 1.4, 0.4, 1);
 }
 
 .pack-card-lift.card-flipping {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1.04);
+  z-index: 9;
+  transform: translate(-50%, -50%) scale(1.06);
+  transition: transform 0.28s cubic-bezier(0.22, 1.25, 0.36, 1);
 }
 
 .pack-card-lift.card-revealed {
   opacity: 1;
+  z-index: 9;
   transform: translate(-50%, -50%) scale(1);
+  transition: transform 0.32s cubic-bezier(0.22, 1.15, 0.36, 1);
 }
 
 .pack-card-3d {
@@ -1445,11 +1489,19 @@ input {
   width: 100%;
   transform-style: preserve-3d;
   transform: rotateY(180deg);
-  transition: transform 0.95s cubic-bezier(0.28, 0.04, 0.22, 1.12);
+  transition: transform 0.32s cubic-bezier(0.32, 0.08, 0.24, 1);
 }
 
+/* Anticipation wind-up right before whipping face-up! */
+.pack-card-3d.winding-up {
+  transform: rotateY(212deg) rotateZ(-2.5deg);
+  transition: transform 0.34s cubic-bezier(0.36, 0.0, 0.25, 1);
+}
+
+/* Snappy elastic whip-flip into final revealed front */
 .pack-card-3d.flipped {
-  transform: rotateY(0deg);
+  transform: rotateY(0deg) rotateZ(0deg);
+  transition: transform 0.56s cubic-bezier(0.22, 1.22, 0.36, 1);
 }
 
 .pack-card-face {
@@ -1608,20 +1660,19 @@ input {
 
 @keyframes packChargeShake {
   0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-  12%  { transform: translate(calc(-4 * var(--u)), calc(1 * var(--u))) rotate(-2deg) scale(1.02); }
-  25%  { transform: translate(calc(5 * var(--u)), calc(-2 * var(--u))) rotate(2.4deg) scale(1.04); }
-  38%  { transform: translate(calc(-6 * var(--u)), calc(2 * var(--u))) rotate(-3deg) scale(1.06); }
-  52%  { transform: translate(calc(7 * var(--u)), calc(-2 * var(--u))) rotate(3.4deg) scale(1.08); }
-  66%  { transform: translate(calc(-8 * var(--u)), calc(3 * var(--u))) rotate(-4deg) scale(1.1); }
-  78%  { transform: translate(calc(8 * var(--u)), calc(-3 * var(--u))) rotate(4.2deg) scale(1.12); }
-  90%  { transform: translate(calc(-4 * var(--u)), calc(4 * var(--u))) rotate(-2deg) scale(1.14, 0.92); }
-  100% { transform: translate(0, 0) rotate(0deg) scale(1.16, 0.90); }
+  14%  { transform: translate(calc(-5 * var(--u)), calc(2 * var(--u))) rotate(-2.5deg) scale(0.98); }
+  28%  { transform: translate(calc(6 * var(--u)), calc(-2 * var(--u))) rotate(2.8deg) scale(0.97); }
+  44%  { transform: translate(calc(-7 * var(--u)), calc(3 * var(--u))) rotate(-3.4deg) scale(0.96); }
+  60%  { transform: translate(calc(8 * var(--u)), calc(-3 * var(--u))) rotate(3.8deg) scale(0.95); }
+  76%  { transform: translate(calc(-8 * var(--u)), calc(4 * var(--u))) rotate(-4.2deg) scale(0.94); }
+  90%  { transform: translate(calc(6 * var(--u)), calc(4 * var(--u))) rotate(2.4deg) scale(1.06, 0.90); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1.12, 0.88); }
 }
 
 @keyframes packRipPop {
-  0%   { transform: scale(1.16, 0.90); }
-  38%  { transform: scale(0.96, 1.08) translateY(calc(-10 * var(--u))); }
-  100% { transform: scale(1.02, 1.0) translateY(0); }
+  0%   { transform: scale(1.12, 0.88); }
+  36%  { transform: scale(0.96, 1.07) translateY(calc(-10 * var(--u))); }
+  100% { transform: scale(1.0, 1.0) translateY(0); }
 }
 
 @keyframes seamEnergyCharge {
@@ -1635,13 +1686,21 @@ input {
   100% { opacity: 0; transform: translateY(-50%) scaleX(1.45) scaleY(2.4); }
 }
 
-@keyframes cardSuspenseHover {
-  0%   { transform: translate(-50%, calc(-38% + 60 * var(--u))) scale(0.55) rotate(-3deg); }
-  36%  { transform: translate(-50%, -53%) scale(0.96) rotate(1.8deg); }
-  56%  { transform: translate(-50%, -50%) scale(0.99) rotate(-1.6deg); }
-  78%  { transform: translate(-50%, -53%) scale(1.01) rotate(1.2deg); }
-  92%  { transform: translate(-50%, -51%) scale(1.02) rotate(-0.8deg); }
-  100% { transform: translate(-50%, -52%) scale(1.03) rotate(0deg); }
+@keyframes packHeartbeatRing {
+  0%   { opacity: 0.92; transform: translate(-50%, -50%) scale(0.55); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.95); }
+}
+
+@keyframes cardHeartbeatPulse {
+  0%   { transform: translate(-50%, -52%) scale(0.95); }
+  38%  { transform: translate(-50%, -52%) scale(1.05); }
+  100% { transform: translate(-50%, -52%) scale(1.0); }
+}
+
+@keyframes cardHeartbeatPulseStrong {
+  0%   { transform: translate(-50%, -52%) scale(1.0); }
+  35%  { transform: translate(-50%, -52%) scale(1.09); }
+  100% { transform: translate(-50%, -52%) scale(1.04); }
 }
 
 @keyframes flapFlyRight {

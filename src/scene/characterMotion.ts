@@ -359,3 +359,48 @@ export function sampleMovementPlan(plan: CharacterMovementPlan, elapsedSec: numb
     curvature: seg.curvatureSign,
   };
 }
+
+export interface BystanderSidestepResult {
+  offset: THREE.Vector3;
+  weight: number;
+}
+
+const SIDESTEP_ACTIVATE_DIST = 2.15;
+const SIDESTEP_FULL_DIST = 0.72;
+const SIDESTEP_DIST = 0.72;
+
+/**
+ * Computes a smooth lateral yield offset for a stationary character when another character
+ * runs/hops past their tile, guaranteeing clear physical separation without clipping houses
+ * or flipping sides mid-pass.
+ * - Straight tiles: step INWARD (toward open inner park, away from outer-strip houses).
+ * - Corner tiles: step OUTWARD (corners have no houses, and Bezier corner turns cut inward).
+ */
+export function computeBystanderSidestep(
+  bystanderRestPos: THREE.Vector3,
+  bystanderTile: TileTransform,
+  moverPos: THREE.Vector3,
+): BystanderSidestepResult {
+  const dx = moverPos.x - bystanderRestPos.x;
+  const dz = moverPos.z - bystanderRestPos.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (dist >= SIDESTEP_ACTIVATE_DIST) {
+    return { offset: new THREE.Vector3(0, 0, 0), weight: 0 };
+  }
+
+  const u = Math.max(
+    0,
+    Math.min(1, (SIDESTEP_ACTIVATE_DIST - dist) / (SIDESTEP_ACTIVATE_DIST - SIDESTEP_FULL_DIST)),
+  );
+  const weight = u * u * (3 - 2 * u);
+
+  const outwardDir = bystanderTile.outwardNormal.clone().setY(0).normalize();
+  const yieldDir = bystanderTile.isCorner ? outwardDir : outwardDir.negate();
+
+  return {
+    offset: yieldDir.multiplyScalar(SIDESTEP_DIST * weight),
+    weight,
+  };
+}
+

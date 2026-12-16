@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ROULETTE_SECTORS } from '../../data/types';
 import type { GameState } from '../../engine';
+import {
+  playCardRevealChimeSfx,
+  playPackChargeSfx,
+  playPackRipSfx,
+  playSuspenseHeartbeatSfx,
+} from '../packSound';
 import { CardEmblem } from './Emblems';
 
 interface Props {
@@ -149,7 +155,6 @@ const FourStarMedallion: React.FC<{ isLuck: boolean }> = ({ isLuck }) => (
 
     {isLuck ? (
       <>
-        {/* 4 festive golden luck stars like classic mobile booster packs */}
         {[
           { x: 64, y: 66, s: 1.02 },
           { x: 116, y: 66, s: 1.02 },
@@ -169,7 +174,6 @@ const FourStarMedallion: React.FC<{ isLuck: boolean }> = ({ isLuck }) => (
       </>
     ) : (
       <>
-        {/* 4 glowing golden stars on purple community medallion */}
         {[
           { x: 64, y: 66, s: 1.02 },
           { x: 116, y: 66, s: 1.02 },
@@ -205,6 +209,7 @@ export const CardPackModal: React.FC<Props> = ({
   const [visualStage, setVisualStage] = useState<PackVisualStage>('idle');
   const [tearProgress, setTearProgress] = useState(0);
   const [ripDirection, setRipDirection] = useState<1 | -1>(1);
+  const [heartbeatCount, setHeartbeatCount] = useState(0);
 
   const packRef = useRef<HTMLDivElement | null>(null);
   const pointerStateRef = useRef<{
@@ -214,6 +219,7 @@ export const CardPackModal: React.FC<Props> = ({
     travel: number;
   } | null>(null);
   const openedSentRef = useRef(false);
+  const notifyEngineRef = useRef(true);
   const timersRef = useRef<number[]>([]);
 
   const categoryInfo = useMemo(
@@ -230,54 +236,73 @@ export const CardPackModal: React.FC<Props> = ({
 
   useEffect(() => clearTimers, [clearTimers]);
 
+  const executeFlipToReveal = useCallback(() => {
+    clearTimers();
+    setVisualStage('flipping');
+    const tChime = window.setTimeout(() => {
+      playCardRevealChimeSfx(isLuck);
+    }, 150);
+    const tReveal = window.setTimeout(() => {
+      setVisualStage('revealed');
+      if (notifyEngineRef.current && !openedSentRef.current) {
+        openedSentRef.current = true;
+        onPackOpened();
+      }
+    }, 580);
+    timersRef.current.push(tChime, tReveal);
+  }, [clearTimers, isLuck, onPackOpened]);
+
   const startOpenSequence = useCallback(
     (direction: 1 | -1, notifyEngine: boolean, fromSwipe = false) => {
       setVisualStage((cur) => {
         if (cur !== 'idle') return cur;
+        notifyEngineRef.current = notifyEngine;
         setRipDirection(direction);
         setTearProgress(1);
+        setHeartbeatCount(0);
         clearTimers();
 
-        // Choreographed suspense arc:
-        // 1. charging: pack swells, trembles with escalating tension & glowing seam
-        // 2. ripping: top foil flap rips off + light explosion + particles burst out
-        // 3. emerging: card glides FACE-DOWN out of the open pack and hovers briefly in suspense
-        // 4. flipping: dramatic 3D 180deg flip with reveal flash
-        // 5. revealed: card settled face-up & interactive buttons fade in
-        const chargeMs = fromSwipe ? 380 : 640;
-        const ripMs = chargeMs + 480;
-        const flipMs = ripMs + 1450;
-        const revealMs = flipMs + 980;
+        // Tight contrasting rhythm (Fast squeeze -> Sharp CRACK & peek -> 2 Heartbeats & 3D wind-up -> Snappy WHIP-FLIP!)
+        const chargeMs = fromSwipe ? 320 : 540;
+        const ripMs = chargeMs + 460;
+        const hb1Ms = ripMs + 320;
+        const hb2Ms = ripMs + 760;
+        const flipMs = ripMs + 1140;
+
+        playPackChargeSfx(chargeMs / 1000);
 
         const tRip = window.setTimeout(() => {
           setVisualStage('ripping');
+          playPackRipSfx();
         }, chargeMs);
 
         const tEmerge = window.setTimeout(() => {
           setVisualStage('emerging');
         }, ripMs);
 
+        const tHb1 = window.setTimeout(() => {
+          setHeartbeatCount(1);
+          playSuspenseHeartbeatSfx(1.0);
+        }, hb1Ms);
+
+        const tHb2 = window.setTimeout(() => {
+          setHeartbeatCount(2);
+          playSuspenseHeartbeatSfx(1.16);
+        }, hb2Ms);
+
         const tFlip = window.setTimeout(() => {
-          setVisualStage('flipping');
+          executeFlipToReveal();
         }, flipMs);
 
-        const tReveal = window.setTimeout(() => {
-          setVisualStage('revealed');
-          if (notifyEngine && !openedSentRef.current) {
-            openedSentRef.current = true;
-            onPackOpened();
-          }
-        }, revealMs);
-
-        timersRef.current.push(tRip, tEmerge, tFlip, tReveal);
+        timersRef.current.push(tRip, tEmerge, tHb1, tHb2, tFlip);
         return 'charging';
       });
     },
-    [clearTimers, onPackOpened],
+    [clearTimers, executeFlipToReveal],
   );
 
-  // Remote LAN observer: when the active player opens the pack and host transitions phase -> card_reveal,
-  // play the same dramatic suspense + rip + flip sequence automatically!
+  // Remote LAN observer: when active player opens pack and host transitions phase -> card_reveal,
+  // play the same suspense + rip + heartbeat + flip sequence automatically
   useEffect(() => {
     if (phase === 'card_reveal' && visualStage === 'idle') {
       openedSentRef.current = true;
@@ -324,7 +349,6 @@ export const CardPackModal: React.FC<Props> = ({
     }
     if (!canOpenNow) return;
 
-    // Clean tap anywhere on pack or prompt starts the full suspense buildup -> rip -> flip
     if (ptr.travel < 22) {
       startOpenSequence(1, true, false);
     } else {
@@ -404,27 +428,43 @@ export const CardPackModal: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Heartbeat suspense shockwave ring behind face-down card */}
+        {visualStage === 'emerging' && heartbeatCount > 0 && (
+          <div key={heartbeatCount} className="pack-heartbeat-ring" aria-hidden="true" />
+        )}
+
         {/* Secondary triumphant flash right as the card flips face-up */}
         {(visualStage === 'flipping' || visualStage === 'revealed') && (
           <div className="pack-flip-flash" aria-hidden="true" />
         )}
 
-        {/* Emerging (FACE-DOWN suspense!) -> 3D Flipping Card */}
+        {/* Peeking out of pack -> Emerging face-down with 2 heartbeats & wind-up -> 3D Whip-Flip */}
         <div
           className={`pack-card-lift ${
-            visualStage === 'emerging'
-              ? 'card-emerging'
-              : visualStage === 'flipping'
-                ? 'card-flipping'
-                : visualStage === 'revealed'
-                  ? 'card-revealed'
-                  : 'card-hidden'
+            visualStage === 'ripping'
+              ? 'card-peeking'
+              : visualStage === 'emerging'
+                ? `card-emerging hb-${heartbeatCount}`
+                : visualStage === 'flipping'
+                  ? 'card-flipping'
+                  : visualStage === 'revealed'
+                    ? 'card-revealed'
+                    : 'card-hidden'
           }`}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (visualStage === 'emerging' && canAct) {
+              executeFlipToReveal();
+            }
+          }}
         >
           <div
             className={`pack-card-3d ${
-              visualStage === 'flipping' || visualStage === 'revealed' ? 'flipped' : ''
+              visualStage === 'flipping' || visualStage === 'revealed'
+                ? 'flipped'
+                : visualStage === 'emerging' && heartbeatCount >= 2
+                  ? 'winding-up'
+                  : ''
             }`}
           >
             {/* Card Back (held prominently during emerging stage for maximum suspense!) */}
