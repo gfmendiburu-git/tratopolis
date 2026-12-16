@@ -1,5 +1,5 @@
 {
-  "catalog_version": "1.2.1-kaykit-dice",
+  "catalog_version": "1.5.0-tiny-treats-playground",
   "asset_base_url": "./assets/custom/",
   "shared_animation_bundles": [
     "animations/Rig_Medium_General.glb",
@@ -799,7 +799,7 @@
     },
     "building_house": {
       "id": "building_house",
-      "model_path": "buildings/house.glb",
+      "model_path": "props/house.gltf",
       "max_width": 0.38,
       "max_depth": 0.38,
       "max_height": 0.40,
@@ -817,84 +817,390 @@
     },
     "prop_tree_large": {
       "id": "prop_tree_large",
-      "model_path": "props/tree_large.glb",
-      "max_width": 1.35,
-      "max_depth": 1.35,
-      "max_height": 2.1,
+      "model_path": "props/tree_large.gltf",
+      "max_width": 1.45,
+      "max_depth": 1.45,
+      "max_height": 2.35,
       "rotation_y_deg": 0,
       "placeholder": "tree_large"
     },
     "prop_tree_small": {
       "id": "prop_tree_small",
-      "model_path": "props/tree_small.glb",
-      "max_width": 0.9,
-      "max_depth": 0.9,
-      "max_height": 1.35,
+      "model_path": "props/tree.gltf",
+      "max_width": 1.05,
+      "max_depth": 1.05,
+      "max_height": 1.62,
       "rotation_y_deg": 0,
       "placeholder": "tree_small"
     },
     "prop_bench": {
       "id": "prop_bench",
-      "model_path": "props/bench.glb",
-      "max_width": 0.95,
-      "max_depth": 0.45,
-      "max_height": 0.55,
+      "model_path": "props/bench_A.gltf",
+      "max_width": 1.05,
+      "max_depth": 0.72,
+      "max_height": 0.75,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_bench_b": {
+      "id": "prop_bench_b",
+      "model_path": "props/bench_B.gltf",
+      "max_width": 1.05,
+      "max_depth": 0.55,
+      "max_height": 0.45,
       "rotation_y_deg": 0,
       "placeholder": "bench"
     },
     "prop_bush_round": {
       "id": "prop_bush_round",
-      "model_path": "props/bush_round.glb",
-      "max_width": 0.65,
-      "max_depth": 0.65,
-      "max_height": 0.52,
+      "model_path": "props/foliage_A.gltf",
+      "max_width": 0.74,
+      "max_depth": 0.74,
+      "max_height": 0.60,
       "rotation_y_deg": 0,
       "placeholder": "bush_round"
     },
     "prop_bush_tall": {
       "id": "prop_bush_tall",
-      "model_path": "props/bush_tall.glb",
-      "max_width": 0.55,
-      "max_depth": 0.55,
-      "max_height": 0.78,
+      "model_path": "props/foliage_B.gltf",
+      "max_width": 0.88,
+      "max_depth": 0.68,
+      "max_height": 0.64,
       "rotation_y_deg": 0,
       "placeholder": "bush_tall"
     },
     "prop_mailbox": {
       "id": "prop_mailbox",
-      "model_path": "props/mailbox.glb",
-      "max_width": 0.35,
-      "max_depth": 0.35,
-      "max_height": 0.72,
+      "model_path": "props/mailbox.gltf",
+      "max_width": 0.45,
+      "max_depth": 0.52,
+      "max_height": 0.85,
       "rotation_y_deg": 0,
       "placeholder": "mailbox"
     },
     "prop_cobble": {
       "id": "prop_cobble",
-      "model_path": "props/cobble.glb",
-      "max_width": 1.1,
-      "max_depth": 1.1,
-      "max_height": 0.08,
+      "model_path": "props/cobblestones.gltf",
+      "max_width": 1.55,
+      "max_depth": 1.55,
+      "max_height": 0.16,
       "rotation_y_deg": 0,
       "placeholder": "cobble"
     },
+    "prop_fence_corner": {
+      "id": "prop_fence_corner",
+      "model_path": "props/fence_corner.gltf",
+      "max_width": 1.24,
+      "max_depth": 1.24,
+      "max_height": 0.62,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_fence_straight": {
+      "id": "prop_fence_straight",
+      "model_path": "props/fence_straight.gltf",
+      "max_width": 0.96,
+      "max_depth": 0.32,
+      "max_height": 0.62,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_gate_single": {
+      "id": "prop_gate_single",
+      "model_path": "props/gate_single.gltf",
+      "max_width": 1.05,
+      "max_depth": 0.32,
+      "max_height": 0.60,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
     "prop_fountain_mini": {
       "id": "prop_fountain_mini",
-      "model_path": "props/fountain_mini.glb",
-      "max_width": 0.85,
-      "max_depth": 0.85,
-      "max_height": 0.85,
+      "model_path": "park/fountain.gltf",
+      "max_width": 1.85,
+      "max_depth": 1.85,
+      "max_height": 0.95,
       "rotation_y_deg": 0,
       "placeholder": "fountain_mini"
     },
     "prop_lamppost": {
       "id": "prop_lamppost",
-      "model_path": "props/lamppost.glb",
-      "max_width": 0.45,
-      "max_depth": 0.45,
-      "max_height": 1.85,
+      "model_path": "park/street_lantern.gltf",
+      "max_width": 0.56,
+      "max_depth": 0.56,
+      "max_height": 2.05,
       "rotation_y_deg": 0,
       "placeholder": "lamppost"
+    },
+    "prop_park_tree_large": {
+      "id": "prop_park_tree_large",
+      "model_path": "park/tree_large.gltf",
+      "max_width": 1.45,
+      "max_depth": 1.45,
+      "max_height": 2.45,
+      "rotation_y_deg": 0,
+      "placeholder": "tree_large"
+    },
+    "prop_park_tree_small": {
+      "id": "prop_park_tree_small",
+      "model_path": "park/tree.gltf",
+      "max_width": 1.1,
+      "max_depth": 1.1,
+      "max_height": 1.68,
+      "rotation_y_deg": 0,
+      "placeholder": "tree_small"
+    },
+    "prop_park_bush": {
+      "id": "prop_park_bush",
+      "model_path": "park/bush.gltf",
+      "max_width": 0.78,
+      "max_depth": 0.78,
+      "max_height": 0.54,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_park_bush_large": {
+      "id": "prop_park_bush_large",
+      "model_path": "park/bush_large.gltf",
+      "max_width": 1.05,
+      "max_depth": 1.05,
+      "max_height": 0.68,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_tall"
+    },
+    "prop_flower_a": {
+      "id": "prop_flower_a",
+      "model_path": "park/flower_A.gltf",
+      "max_width": 0.42,
+      "max_depth": 0.42,
+      "max_height": 0.22,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_flower_b": {
+      "id": "prop_flower_b",
+      "model_path": "park/flower_B.gltf",
+      "max_width": 0.36,
+      "max_depth": 0.36,
+      "max_height": 0.18,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_grass_a": {
+      "id": "prop_grass_a",
+      "model_path": "park/grass_A.gltf",
+      "max_width": 0.56,
+      "max_depth": 0.56,
+      "max_height": 0.34,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_grass_b": {
+      "id": "prop_grass_b",
+      "model_path": "park/grass_B.gltf",
+      "max_width": 0.46,
+      "max_depth": 0.46,
+      "max_height": 0.32,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_hedge_corner": {
+      "id": "prop_hedge_corner",
+      "model_path": "park/hedge_corner.gltf",
+      "max_width": 1.38,
+      "max_depth": 1.38,
+      "max_height": 0.72,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_hedge_straight": {
+      "id": "prop_hedge_straight",
+      "model_path": "park/hedge_straight.gltf",
+      "max_width": 1.15,
+      "max_depth": 0.65,
+      "max_height": 0.72,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_trashcan": {
+      "id": "prop_trashcan",
+      "model_path": "park/trashcan.gltf",
+      "max_width": 0.44,
+      "max_depth": 0.44,
+      "max_height": 0.56,
+      "rotation_y_deg": 0,
+      "placeholder": "mailbox"
+    },
+    "prop_bird": {
+      "id": "prop_bird",
+      "model_path": "park/bird.gltf",
+      "max_width": 0.30,
+      "max_depth": 0.34,
+      "max_height": 0.28,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_cobble_large": {
+      "id": "prop_cobble_large",
+      "model_path": "park/cobble_stones_large.gltf",
+      "max_width": 1.85,
+      "max_depth": 1.85,
+      "max_height": 0.16,
+      "rotation_y_deg": 0,
+      "placeholder": "cobble"
+    },
+    "floor_grass_a": { "id": "floor_grass_a", "model_path": "park/floor_grass_sliced_A.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_b": { "id": "floor_grass_b", "model_path": "park/floor_grass_sliced_B.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_c": { "id": "floor_grass_c", "model_path": "park/floor_grass_sliced_C.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_d": { "id": "floor_grass_d", "model_path": "park/floor_grass_sliced_D.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_e": { "id": "floor_grass_e", "model_path": "park/floor_grass_sliced_E.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_f": { "id": "floor_grass_f", "model_path": "park/floor_grass_sliced_F.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_g": { "id": "floor_grass_g", "model_path": "park/floor_grass_sliced_G.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_h": { "id": "floor_grass_h", "model_path": "park/floor_grass_sliced_H.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "floor_grass_i": { "id": "floor_grass_i", "model_path": "park/floor_grass_sliced_I.gltf", "max_width": 2.0, "max_depth": 2.0, "max_height": 0.5, "rotation_y_deg": 0, "placeholder": "cobble" },
+    "prop_merry_go_round": {
+      "id": "prop_merry_go_round",
+      "model_path": "playground/merry_go_round.gltf",
+      "max_width": 1.55,
+      "max_depth": 1.55,
+      "max_height": 0.98,
+      "rotation_y_deg": 0,
+      "placeholder": "fountain_mini"
+    },
+    "prop_slide_a": {
+      "id": "prop_slide_a",
+      "model_path": "playground/slide_A.gltf",
+      "max_width": 1.45,
+      "max_depth": 1.65,
+      "max_height": 1.25,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_swing_small": {
+      "id": "prop_swing_small",
+      "model_path": "playground/swing_A_small.gltf",
+      "max_width": 1.42,
+      "max_depth": 1.15,
+      "max_height": 1.82,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_seesaw_small": {
+      "id": "prop_seesaw_small",
+      "model_path": "playground/seesaw_small.gltf",
+      "max_width": 1.38,
+      "max_depth": 1.38,
+      "max_height": 0.52,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_picnic_table": {
+      "id": "prop_picnic_table",
+      "model_path": "playground/picnic_table.gltf",
+      "max_width": 1.18,
+      "max_depth": 1.18,
+      "max_height": 0.62,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_sandbox_round": {
+      "id": "prop_sandbox_round",
+      "model_path": "playground/sandbox_round_decorated.gltf",
+      "max_width": 1.55,
+      "max_depth": 1.55,
+      "max_height": 0.42,
+      "rotation_y_deg": 0,
+      "placeholder": "cobble"
+    },
+    "prop_sandbox_square": {
+      "id": "prop_sandbox_square",
+      "model_path": "playground/sandbox_square_decorated.gltf",
+      "max_width": 1.55,
+      "max_depth": 1.55,
+      "max_height": 0.44,
+      "rotation_y_deg": 0,
+      "placeholder": "cobble"
+    },
+    "prop_spring_horse_a": {
+      "id": "prop_spring_horse_a",
+      "model_path": "playground/spring_horse_A.gltf",
+      "max_width": 0.64,
+      "max_depth": 0.64,
+      "max_height": 0.66,
+      "rotation_y_deg": 0,
+      "placeholder": "mailbox"
+    },
+    "prop_spring_horse_b": {
+      "id": "prop_spring_horse_b",
+      "model_path": "playground/spring_horse_B.gltf",
+      "max_width": 0.64,
+      "max_depth": 0.64,
+      "max_height": 0.66,
+      "rotation_y_deg": 0,
+      "placeholder": "mailbox"
+    },
+    "prop_monkeybar_a": {
+      "id": "prop_monkeybar_a",
+      "model_path": "playground/monkeybar_A.gltf",
+      "max_width": 1.35,
+      "max_depth": 1.35,
+      "max_height": 1.10,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_cart": {
+      "id": "prop_cart",
+      "model_path": "playground/cart.gltf",
+      "max_width": 0.96,
+      "max_depth": 0.96,
+      "max_height": 0.56,
+      "rotation_y_deg": 0,
+      "placeholder": "bench"
+    },
+    "prop_stepping_stumps": {
+      "id": "prop_stepping_stumps",
+      "model_path": "playground/stepping_stumps_A.gltf",
+      "max_width": 0.78,
+      "max_depth": 0.48,
+      "max_height": 0.36,
+      "rotation_y_deg": 0,
+      "placeholder": "cobble"
+    },
+    "prop_tire_pink": {
+      "id": "prop_tire_pink",
+      "model_path": "playground/tire_pink.gltf",
+      "max_width": 0.58,
+      "max_depth": 0.35,
+      "max_height": 0.35,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_tire_blue": {
+      "id": "prop_tire_blue",
+      "model_path": "playground/tire_blue.gltf",
+      "max_width": 0.58,
+      "max_depth": 0.35,
+      "max_height": 0.35,
+      "rotation_y_deg": 0,
+      "placeholder": "bush_round"
+    },
+    "prop_play_tree_large": {
+      "id": "prop_play_tree_large",
+      "model_path": "playground/tree_large.gltf",
+      "max_width": 1.45,
+      "max_depth": 1.45,
+      "max_height": 2.38,
+      "rotation_y_deg": 0,
+      "placeholder": "tree_large"
+    },
+    "prop_play_tree_small": {
+      "id": "prop_play_tree_small",
+      "model_path": "playground/tree_small.gltf",
+      "max_width": 1.08,
+      "max_depth": 1.08,
+      "max_height": 1.60,
+      "rotation_y_deg": 0,
+      "placeholder": "tree_small"
     }
   },
   "ui_textures": {

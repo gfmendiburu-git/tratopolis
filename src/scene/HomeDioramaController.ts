@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  createPlaceholderProp,
   createToyDieMesh,
   resourceManager,
   toyMaterial,
@@ -202,16 +201,40 @@ export class HomeDioramaController {
     }
     this.islandRoot.add(cottage);
 
-    // 2 charming miniature toy trees flanking the cottage
-    const treeL = createPlaceholderProp('tree_large');
-    treeL.scale.setScalar(0.68);
-    treeL.position.set(-1.38, 0.14, -0.58);
-    this.islandRoot.add(treeL);
+    // Upgrade centerpiece cottage to the real Tiny Treats house.gltf (keeping primitive cottage as instant fallback)
+    void resourceManager.createModelInstance('building_house').then((realHouse) => {
+      if (this.disposed) return;
+      realHouse.scale.multiplyScalar(3.55);
+      realHouse.position.set(0, 0.14, -0.34);
+      realHouse.rotation.y = 0;
+      cottage.visible = false;
+      this.islandRoot.add(realHouse);
+    });
 
-    const treeR = createPlaceholderProp('tree_small');
-    treeR.scale.setScalar(0.84);
-    treeR.position.set(1.42, 0.14, -0.52);
-    this.islandRoot.add(treeR);
+    // Upgrade miniature park props around the hero cottage to real Tiny Treats glTFs
+    const mountHomeProp = (
+      modelId: string,
+      pos: [number, number, number],
+      scale: number,
+      rotY = 0,
+    ) => {
+      void resourceManager.createModelInstance(modelId).then((obj) => {
+        if (this.disposed) return;
+        obj.scale.multiplyScalar(scale);
+        obj.position.set(pos[0], pos[1], pos[2]);
+        obj.rotation.y = rotY;
+        this.islandRoot.add(obj);
+      });
+    };
+
+    mountHomeProp('prop_tree_large', [-1.42, 0.14, -0.58], 0.56, 0.3);
+    mountHomeProp('prop_park_tree_small', [1.44, 0.14, -0.54], 0.66, -0.4);
+    mountHomeProp('prop_park_bush', [-1.52, 0.14, 0.18], 0.68, 0.5);
+    mountHomeProp('prop_mailbox', [1.18, 0.14, 0.08], 0.68, -0.45);
+    mountHomeProp('prop_flower_a', [-0.62, 0.14, 1.18], 0.85, 0.2);
+    mountHomeProp('prop_flower_b', [0.68, 0.14, 1.12], 0.9, -0.4);
+    mountHomeProp('prop_grass_a', [-1.18, 0.14, -1.16], 0.72, 0.8);
+    mountHomeProp('prop_bird', [0.58, 0.14, 0.28], 0.82, -0.55);
 
     // 2 tiny puffy white clouds drifting behind the island
     const cloudMat = toyMaterial('#FFFFFF', { roughness: 0.85, emissive: '#FFF8EB', emissiveIntensity: 0.18 });

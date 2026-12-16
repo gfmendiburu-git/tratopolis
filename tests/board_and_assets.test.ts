@@ -807,6 +807,133 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
       expect(maxSideNdcY).toBeLessThan(0.32);
     }
   });
+
+  it('validates all Tiny Treats glTF decoration & 9-slice grass floor models, shared textures, and corner clearances', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    const catalog = getAssetsCatalog();
+    const customDir = path.resolve(process.cwd(), 'public/assets/custom');
+    const wiredIds = [
+      // Assets1 (Tiny Treats Cozy House)
+      'building_house',
+      'prop_tree_large',
+      'prop_tree_small',
+      'prop_bench',
+      'prop_bench_b',
+      'prop_bush_round',
+      'prop_bush_tall',
+      'prop_mailbox',
+      'prop_cobble',
+      'prop_fence_corner',
+      'prop_fence_straight',
+      'prop_gate_single',
+      // Assets2 (Tiny Treats Pretty Park)
+      'prop_fountain_mini',
+      'prop_lamppost',
+      'prop_park_tree_large',
+      'prop_park_tree_small',
+      'prop_park_bush',
+      'prop_park_bush_large',
+      'prop_flower_a',
+      'prop_flower_b',
+      'prop_grass_a',
+      'prop_grass_b',
+      'prop_hedge_corner',
+      'prop_hedge_straight',
+      'prop_trashcan',
+      'prop_bird',
+      'prop_cobble_large',
+      'floor_grass_a',
+      'floor_grass_b',
+      'floor_grass_c',
+      'floor_grass_d',
+      'floor_grass_e',
+      'floor_grass_f',
+      'floor_grass_g',
+      'floor_grass_h',
+      'floor_grass_i',
+      // Assets3 (Tiny Treats Fun Playground)
+      'prop_merry_go_round',
+      'prop_slide_a',
+      'prop_swing_small',
+      'prop_seesaw_small',
+      'prop_picnic_table',
+      'prop_sandbox_round',
+      'prop_sandbox_square',
+      'prop_spring_horse_a',
+      'prop_spring_horse_b',
+      'prop_monkeybar_a',
+      'prop_cart',
+      'prop_stepping_stumps',
+      'prop_tire_pink',
+      'prop_tire_blue',
+      'prop_play_tree_large',
+      'prop_play_tree_small',
+    ];
+
+    for (const id of wiredIds) {
+      const entry = catalog.models[id];
+      expect(entry, `Missing catalog entry ${id}`).toBeDefined();
+      expect(entry.model_path).toMatch(/^(props|park|playground)\/.*\.gltf$/);
+      const gltfAbs = path.join(customDir, entry.model_path!);
+      expect(fs.existsSync(gltfAbs), `Missing glTF file ${gltfAbs}`).toBe(true);
+
+      const gltfJson = JSON.parse(fs.readFileSync(gltfAbs, 'utf8')) as {
+        buffers?: Array<{ uri?: string }>;
+        images?: Array<{ uri?: string }>;
+      };
+      const dir = path.dirname(gltfAbs);
+      for (const b of gltfJson.buffers ?? []) {
+        if (b.uri) {
+          expect(fs.existsSync(path.join(dir, b.uri)), `Missing bin ${b.uri}`).toBe(true);
+        }
+      }
+      for (const img of gltfJson.images ?? []) {
+        if (img.uri) {
+          expect(fs.existsSync(path.join(dir, img.uri)), `Missing texture ${img.uri}`).toBe(true);
+        }
+      }
+    }
+
+    // Verify 9-slice grass floor tiles are exact 2x0.5x2 native pieces with top at y=0
+    for (const letter of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] as const) {
+      const entry = catalog.models[`floor_grass_${letter}`];
+      const gltfJson = JSON.parse(
+        fs.readFileSync(path.join(customDir, entry.model_path!), 'utf8'),
+      ) as { accessors: Array<{ min?: number[]; max?: number[] }> };
+      const posAcc = gltfJson.accessors[0];
+      expect(posAcc.min).toEqual([-1, -0.5, -1]);
+      expect(posAcc.max).toEqual([1, 0, 1]);
+    }
+
+    // Verify house bounds strictly respect spec (<= 0.38 x 0.38 x 0.40)
+    expect(catalog.models.building_house.max_width).toBeLessThanOrEqual(0.38);
+    expect(catalog.models.building_house.max_depth).toBeLessThanOrEqual(0.38);
+    expect(catalog.models.building_house.max_height).toBeLessThanOrEqual(0.40);
+
+    // Verify corner decorations stay clear of dice plaza, lampposts (±4.35), parking pot (-6, -6), and inner tile edges
+    const placements = buildInnerCornerDecorations();
+    expect(placements.length).toBeGreaterThanOrEqual(52);
+    const lampposts: Array<[number, number]> = [
+      [-4.35, -4.35],
+      [4.35, -4.35],
+      [4.35, 4.35],
+      [-4.35, 4.35],
+    ];
+    for (const p of placements) {
+      const [px, , pz] = p.position;
+      expect(catalog.models[p.modelId], `Unknown modelId ${p.modelId}`).toBeDefined();
+      expect(Math.abs(px)).toBeLessThanOrEqual(8.2);
+      expect(Math.abs(pz)).toBeLessThanOrEqual(8.2);
+      expect(Math.hypot(px, pz)).toBeGreaterThan(5.4);
+      for (const [lx, lz] of lampposts) {
+        expect(Math.hypot(px - lx, pz - lz)).toBeGreaterThan(0.95);
+      }
+      // Parking pot coins sit around (-6, -6)
+      expect(Math.hypot(px - -6.0, pz - -6.0)).toBeGreaterThan(0.95);
+    }
+  });
 });
 
 

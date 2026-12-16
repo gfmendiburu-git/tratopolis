@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resourceManager } from '../assets';
 import type { AtmosphereId } from '../data/palette';
 
 export interface AtmosphereRig {
@@ -256,17 +257,24 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
 
   for (const [lx, lz] of lampCoords) {
     const lamp = new THREE.Group();
-    lamp.position.set(lx, 0.02, lz);
+    lamp.position.set(lx, 0.01, lz);
 
+    // Placeholder structure hidden automatically once park/street_lantern.gltf loads
+    const fallbackGroup = new THREE.Group();
     const base = new THREE.Mesh(baseGeo, poleMat);
     base.position.y = 0.06;
     base.castShadow = true;
-    lamp.add(base);
+    fallbackGroup.add(base);
 
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.y = 0.84;
     pole.castShadow = true;
-    lamp.add(pole);
+    fallbackGroup.add(pole);
+
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.y = 1.84;
+    fallbackGroup.add(cap);
+    lamp.add(fallbackGroup);
 
     const orbMat = new THREE.MeshStandardMaterial({
       color: '#FFF7DF',
@@ -290,11 +298,18 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
     lamp.add(halo);
     lampHaloMats.push(haloMat);
 
-    const cap = new THREE.Mesh(capGeo, capMat);
-    cap.position.y = 1.84;
-    lamp.add(cap);
-
     scene.add(lamp);
+
+    void resourceManager.createModelInstance('prop_lamppost').then((lanternObj) => {
+      if (!lamp.parent) return;
+      lanternObj.rotation.y = Math.atan2(-lx, -lz);
+      fallbackGroup.visible = false;
+      // Tuck glowing core gently inside the real lantern glass
+      orb.scale.setScalar(0.62);
+      orb.position.y = 1.68;
+      halo.position.y = 1.68;
+      lamp.add(lanternObj);
+    });
 
     const pt = new THREE.PointLight('#FFD372', 0, 16, 1.4);
     pt.position.set(lx, 2.2, lz);

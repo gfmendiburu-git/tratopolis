@@ -600,6 +600,7 @@ export class BoardSceneController {
   private impactRings: ImpactRingVisual[] = [];
   private dustPuffs: DustPuffVisual[] = [];
   private celebrationParticles: CelebrationParticleVisual[] = [];
+  private spinningProps: THREE.Object3D[] = [];
 
   private activeDice: ActiveDiceAnimation | null = null;
   private activeMove: ActiveMoveAnimation | null = null;
@@ -703,12 +704,12 @@ export class BoardSceneController {
   }
 
   private buildBoardMeshes(): void {
-    // Rounded chunky toy plinth base (beveled purple + warm cream collar frame)
+    // Rounded chunky purple toy pedestal beneath the sculpted 3D grass island
     const basePlinth = new THREE.Mesh(
-      createRoundedBoardGeometry(23.1, 1.55, 1.05, 0.24, 0.22),
+      createRoundedBoardGeometry(24.6, 1.85, 0.96, 0.22, 0.20),
       toyMaterial('#8B2DF5', { roughness: 0.52 }),
     );
-    basePlinth.position.y = -1.24;
+    basePlinth.position.y = -1.72;
     basePlinth.receiveShadow = true;
     this.scene.add(basePlinth);
 
@@ -720,14 +721,17 @@ export class BoardSceneController {
     creamCollar.receiveShadow = true;
     this.scene.add(creamCollar);
 
-    // Grass / mint inner park courtyard
+    // Fallback grass / mint courtyard (replaced seamlessly once the 9-slice sculpted grass glTF tiles load)
     const innerPark = new THREE.Mesh(
-      new THREE.BoxGeometry(18.0, 0.14, 18.0),
+      new THREE.BoxGeometry(22.0, 0.14, 22.0),
       toyMaterial('#7FE5B8', { roughness: 0.72 }),
     );
     innerPark.position.y = -0.06;
     innerPark.receiveShadow = true;
     this.scene.add(innerPark);
+
+    // Modular 9-slice sculpted 3D grass ground island (13x13 grid = 26x26 units in 9 draw calls)
+    this.buildSlicedGrassGround(innerPark, creamCollar);
 
     // 4 pastel stone park pathways radiating from central plaza to the 4 inner gardens
     const pathMat = toyMaterial('#F5E9D3', { roughness: 0.76 });
@@ -740,28 +744,6 @@ export class BoardSceneController {
       path.receiveShadow = true;
       this.scene.add(path);
     }
-
-    // Colorful miniature flower dots tucked in the 4 inner park corners
-    const flowerGeo = new THREE.SphereGeometry(0.11, 8, 8);
-    const flowerMats = [
-      toyMaterial('#FF4B78', { roughness: 0.5 }),
-      toyMaterial('#FFD34E', { roughness: 0.45 }),
-      toyMaterial('#24CAFA', { roughness: 0.48 }),
-    ];
-    const gardenCorners: Array<[number, number]> = [
-      [-7.2, -7.2],
-      [7.2, -7.2],
-      [7.2, 7.2],
-      [-7.2, 7.2],
-    ];
-    gardenCorners.forEach(([gx, gz], cIdx) => {
-      for (let f = 0; f < 5; f++) {
-        const ang = (f / 5) * Math.PI * 2 + cIdx;
-        const fl = new THREE.Mesh(flowerGeo, flowerMats[(f + cIdx) % flowerMats.length]);
-        fl.position.set(gx + Math.cos(ang) * 0.72, 0.08, gz + Math.sin(ang) * 0.72);
-        this.scene.add(fl);
-      }
-    });
 
     // Central circular plaza (clear for dice throws) with inlaid Tratópolis · City medallion
     const plazaRim = new THREE.Mesh(
@@ -879,6 +861,89 @@ export class BoardSceneController {
     }
   }
 
+  private buildSlicedGrassGround(fallbackPark: THREE.Mesh, fallbackCollar: THREE.Mesh): void {
+    const pieceIds = [
+      'floor_grass_a',
+      'floor_grass_b',
+      'floor_grass_c',
+      'floor_grass_d',
+      'floor_grass_e',
+      'floor_grass_f',
+      'floor_grass_g',
+      'floor_grass_h',
+      'floor_grass_i',
+    ] as const;
+
+    void Promise.all(pieceIds.map((id) => resourceManager.loadModelMeshData(id))).then((loaded) => {
+      if (this.disposed) return;
+      if (loaded.some((entry) => !entry)) return;
+      const [a, b, c, d, e, f, g, h, iPiece] = loaded as Array<{
+        geometry: THREE.BufferGeometry;
+        material: THREE.Material | THREE.Material[];
+      }>;
+
+      const groundGroup = new THREE.Group();
+      // Native tile is 2x0.5x2 with top at y=0 and bottom at y=-0.5.
+      // Scale Y by 1.6 -> chunky 0.80-tall sculpted grass island sitting flush at y=-0.01 beneath the tiles.
+      groundGroup.scale.set(1, 1.6, 1);
+      groundGroup.position.set(0, -0.01, 0);
+
+      // 4 sculpted rounded outer corners at (±12, ±12)
+      const corners: Array<[typeof a, number, number]> = [
+        [a, -12, -12],
+        [c, 12, -12],
+        [g, -12, 12],
+        [iPiece, 12, 12],
+      ];
+      for (const [piece, cx, cz] of corners) {
+        const mesh = new THREE.Mesh(piece.geometry, piece.material);
+        mesh.position.set(cx, 0, cz);
+        mesh.receiveShadow = true;
+        groundGroup.add(mesh);
+      }
+
+      // Helper to pack 1D/2D grids into single-draw-call InstancedMeshes
+      const makeInstanced = (
+        piece: typeof a,
+        coords: Array<[number, number]>,
+      ): THREE.InstancedMesh => {
+        const inst = new THREE.InstancedMesh(piece.geometry, piece.material, coords.length);
+        const mtx = new THREE.Matrix4();
+        coords.forEach(([x, z], idx) => {
+          mtx.makeTranslation(x, 0, z);
+          inst.setMatrixAt(idx, mtx);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        inst.receiveShadow = true;
+        return inst;
+      };
+
+      const innerCoords = [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10];
+      const topEdge: Array<[number, number]> = innerCoords.map((x) => [x, -12]);
+      const bottomEdge: Array<[number, number]> = innerCoords.map((x) => [x, 12]);
+      const leftEdge: Array<[number, number]> = innerCoords.map((z) => [-12, z]);
+      const rightEdge: Array<[number, number]> = innerCoords.map((z) => [12, z]);
+      const centerGrid: Array<[number, number]> = [];
+      for (const z of innerCoords) {
+        for (const x of innerCoords) {
+          centerGrid.push([x, z]);
+        }
+      }
+
+      groundGroup.add(
+        makeInstanced(b, topEdge),
+        makeInstanced(h, bottomEdge),
+        makeInstanced(d, leftEdge),
+        makeInstanced(f, rightEdge),
+        makeInstanced(e, centerGrid),
+      );
+
+      this.scene.add(groundGroup);
+      fallbackPark.visible = false;
+      fallbackCollar.visible = false;
+    });
+  }
+
   private buildInnerParkDecorations(): void {
     const placements = buildInnerCornerDecorations();
     for (const p of placements) {
@@ -888,6 +953,9 @@ export class BoardSceneController {
         obj.rotation.y = p.rotationY;
         if (p.scale) obj.scale.multiplyScalar(p.scale);
         this.scene.add(obj);
+        if (p.modelId === 'prop_merry_go_round') {
+          this.spinningProps.push(obj);
+        }
       });
     }
   }
@@ -1723,6 +1791,11 @@ export class BoardSceneController {
         (c.mesh.material as THREE.Material).dispose();
         this.celebrationParticles.splice(i, 1);
       }
+    }
+
+    // Gentle ambient spin for playground merry-go-round
+    for (const sp of this.spinningProps) {
+      sp.rotation.y += dt * 0.55;
     }
 
     // Update building pop-in animations

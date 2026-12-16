@@ -484,6 +484,29 @@ class AssetResourceManager {
   }
 
   /**
+   * Loads a catalog model's first mesh geometry + sanitized toy material for high-efficiency InstancedMesh rendering
+   * (used for the modular 9-slice grass island floor beneath the board).
+   */
+  async loadModelMeshData(
+    modelId: string,
+  ): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] } | null> {
+    const entry = this.catalog.models[modelId];
+    if (!entry?.model_path) return null;
+    const loaded = await this.loadGltfSafe(entry.model_path);
+    if (!loaded) return null;
+    const cloned = loaded.scene.clone(true);
+    sanitizeToyMaterials(cloned);
+    let found: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] } | null = null;
+    cloned.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!found && mesh.isMesh && mesh.geometry) {
+        found = { geometry: mesh.geometry, material: mesh.material };
+      }
+    });
+    return found;
+  }
+
+  /**
    * Loads the configured beveled die glTF/GLB (`dice_gold` / `dice_ivory`), centers its geometry
    * strictly around (0, 0, 0) for rigid-body rotation, scales to exact `size`, preserves KayKit's
    * golden palette texture on the gold die and satin ivory on the ivory die, and mounts opposite-7 pips.

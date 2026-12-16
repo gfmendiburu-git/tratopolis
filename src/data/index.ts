@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 export const RULES_VERSION = '1.0.0';
-export const APP_VERSION = '0.1.14';
+export const APP_VERSION = '0.1.15';
 
 function normalizeCity(raw: CityDefinition): NormalizedCityData {
   return {
