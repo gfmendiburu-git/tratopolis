@@ -55,12 +55,28 @@ export function computeOverviewFitDistance(aspect: number, fovDeg = 40): number 
   return Math.max(distForWidth, distForHeight);
 }
 
+function directionToAngle(dir: THREE.Vector3): number {
+  return Math.atan2(dir.x, dir.z);
+}
+
+function angleToForward(angle: number): THREE.Vector3 {
+  return new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
+}
+
+function shortestAngleDelta(from: number, to: number): number {
+  let diff = to - from;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 /**
  * Cinematic mobile-portrait (FOV 40°) camera director for Tratópolis.
  *
- * Uses a track-aligned moving frame (`smoothForward` + `smoothOutward`) instead of board-center
- * radial vectors, mathematically guaranteeing the camera NEVER overtakes the character on straight
- * sides while framing the hero dramatically in 3/4 oblique perspective with silky corner arcs.
+ * Uses a continuous scalar heading angle (`smoothTrackAngle`) with shortest-angle interpolation
+ * instead of Vector3 lerp-normalize, guaranteeing ZERO 180° antipodal locks when switching players
+ * across opposite sides of the board, while keeping the hero dead-centered inside narrow 20:9/21:9
+ * portrait viewports on all 40 tiles, all 4 corners, and dice-to-travel handoffs.
  *
  * In overview mode, dynamically fits the full 40-tile board on portrait screens and supports
  * 1-finger touch panning with inertia, 2-finger pinch zoom, and double-tap zoom toggle.
@@ -68,8 +84,9 @@ export function computeOverviewFitDistance(aspect: number, fovDeg = 40): number 
 export class CameraDirector {
   private camPos = new THREE.Vector3(15.5, 9.2, 16.0);
   private camLook = new THREE.Vector3(10.0, 0.65, 10.0);
-  private smoothForward = new THREE.Vector3(-1, 0, 0);
+  private smoothTrackAngle = Math.atan2(-1, 0);
   private smoothRoll = 0;
+  private lastMode: 'overview' | 'dice' | 'travel' | 'build' | 'rest' = 'rest';
 
   // Interactive overview pan & zoom state
   private overviewPan = new THREE.Vector2(0, 0);
@@ -84,16 +101,20 @@ export class CameraDirector {
 
   snapToRest(rest: CameraRestInput): void {
     const fwd = rest.tileForward.clone().setY(0);
-    if (fwd.lengthSq() > 1e-5) this.smoothForward.copy(fwd.normalize());
-    const outward = forwardToBoardOutward(this.smoothForward);
+    if (fwd.lengthSq() > 1e-5) {
+      this.smoothTrackAngle = directionToAngle(fwd.normalize());
+    }
+    const smoothFwd = angleToForward(this.smoothTrackAngle);
+    const outward = forwardToBoardOutward(smoothFwd);
 
     this.camLook.set(rest.characterPos.x, 0.65, rest.characterPos.z);
     this.camPos
       .copy(rest.characterPos)
-      .addScaledVector(outward, 5.4)
-      .addScaledVector(this.smoothForward, -5.6)
-      .setY(6.6);
+      .addScaledVector(outward, 4.2)
+      .addScaledVector(smoothFwd, -6.4)
+      .setY(6.7);
     this.smoothRoll = 0;
+    this.lastMode = 'rest';
     this.initialized = true;
   }
 
@@ -221,6 +242,7 @@ export class CameraDirector {
       desiredPos.set(this.overviewPan.x, height, this.overviewPan.y + zOffset);
       posRate = this.overviewDragging ? 18.0 : 6.2;
       lookRate = this.overviewDragging ? 18.0 : 6.8;
+      this.lastMode = 'overview';
     } else if (dice) {
       const mid = dice.die1Pos.clone().add(dice.die2Pos).multiplyScalar(0.5);
       const spread = dice.die1Pos.distanceTo(dice.die2Pos);
@@ -233,16 +255,24 @@ export class CameraDirector {
       desiredPos.set(mid.x * 0.45, height, mid.z * 0.45 + dist);
       posRate = 5.6;
       lookRate = 6.8;
+      this.lastMode = 'dice';
     } else if (travel) {
-      // Smoothly orient forward direction along track; if moving backward keep outward side consistent
       const trackForward = travel.direction.clone().setY(0);
       if (travel.backward) trackForward.negate();
       if (trackForward.lengthSq() > 1e-5) {
         trackForward.normalize();
-        const turnAlpha = 1 - Math.exp(-4.4 * dt);
-        this.smoothForward.lerp(trackForward, turnAlpha).normalize();
+        const targetAngle = directionToAngle(trackForward);
+        // When entering travel from dice plaza or overview, snap heading immediately to the hero's side
+        // so the camera NEVER swings from the opposite side of the board!
+        if (this.lastMode === 'dice' || this.lastMode === 'overview') {
+          this.smoothTrackAngle = targetAngle;
+        } else {
+          const turnAlpha = 1 - Math.exp(-5.4 * dt);
+          this.smoothTrackAngle += shortestAngleDelta(this.smoothTrackAngle, targetAngle) * turnAlpha;
+        }
       }
-      const smoothOutward = forwardToBoardOutward(this.smoothForward);
+      const smoothFwd = angleToForward(this.smoothTrackAngle);
+      const smoothOutward = forwardToBoardOutward(smoothFwd);
 
       // Gentle ramp-in at departure, clean fade-out to 0 on final 28% so arrival never snaps or re-anticipates
       const departureRamp = THREE.MathUtils.smoothstep(travel.progress, 0.0, 0.14);
@@ -250,33 +280,36 @@ export class CameraDirector {
       const dynamicWeight = departureRamp * arrivalFade;
 
       // Subtle distance-linked arc + tiny vertical stride oscillation
-      const swayArc = Math.sin(travel.traveledDistance * 0.48) * 0.24 * dynamicWeight;
-      const verticalOsc = Math.sin(travel.traveledDistance * 1.9) * 0.055 * dynamicWeight;
+      const swayArc = Math.sin(travel.traveledDistance * 0.48) * 0.20 * dynamicWeight;
+      const verticalOsc = Math.sin(travel.traveledDistance * 1.9) * 0.05 * dynamicWeight;
 
-      // Tight heroic 3/4 oblique chase (~23% closer than resting moderate view)
-      // Trails cleanly BEHIND the character (`-trailDist * smoothForward`) and outside (`+sideDist * smoothOutward`)
-      const sideDist = 3.75 + swayArc;
-      const trailDist = 4.65;
-      const camHeight = 4.35 + verticalOsc;
+      // Portrait-optimized heroic 3/4 oblique chase (~25% closer than resting moderate view)
+      // Narrower lateral angle keeps forward travel centered vertically in 20:9 / 21:9 screens!
+      const sideDist = 3.25 + swayArc;
+      const trailDist = 5.1;
+      const camHeight = 4.65 + verticalOsc;
 
       desiredPos
         .copy(travel.position)
         .addScaledVector(smoothOutward, sideDist)
-        .addScaledVector(this.smoothForward, -trailDist);
+        .addScaledVector(smoothFwd, -trailDist);
       desiredPos.y = camHeight;
 
-      // Disciplined look-ahead keeps character heroically centered in narrow portrait FOV
-      const lookAhead = 0.85 * dynamicWeight;
+      // Suppress look-ahead while camera is still closing distance from dice plaza so hero stays dead-center
+      const posGap = this.camPos.distanceTo(desiredPos);
+      const lockWeight = 1 - THREE.MathUtils.clamp((posGap - 1.2) / 3.5, 0, 1);
+      const lookAhead = 0.36 * dynamicWeight * lockWeight;
       const lookForward = travel.backward ? -lookAhead : lookAhead;
       desiredLook
         .copy(travel.position)
-        .addScaledVector(this.smoothForward, lookForward);
+        .addScaledVector(smoothFwd, lookForward);
       desiredLook.y = 0.72;
 
-      targetRoll = THREE.MathUtils.clamp(travel.curvature * 0.038 * dynamicWeight, -0.038, 0.038);
-      // Fast, locked tracking so camera moves strictly WITH the character — never racing ahead or losing them
-      posRate = 8.8;
-      lookRate = 10.5;
+      targetRoll = THREE.MathUtils.clamp(travel.curvature * 0.032 * dynamicWeight, -0.032, 0.032);
+      // Ultra-tight gaze lock keeps hero near screen center even across corners & dice-to-travel handoffs
+      posRate = posGap > 2.5 ? 11.5 : 9.4;
+      lookRate = posGap > 2.5 ? 24.0 : 18.5;
+      this.lastMode = 'travel';
     } else if (buildFocus) {
       desiredLook.copy(buildFocus.position).setY(0.55);
       desiredPos
@@ -285,28 +318,38 @@ export class CameraDirector {
         .setY(5.2);
       posRate = 4.8;
       lookRate = 6.2;
+      this.lastMode = 'build';
     } else {
-      // Resting heroic oblique perspective on the exact same track-aligned sightline (smooth progressive pull-out!)
+      // Resting heroic oblique perspective on the exact same track-aligned sightline
       const tileFwd = rest.tileForward.clone().setY(0);
       if (tileFwd.lengthSq() > 1e-5) {
         tileFwd.normalize();
-        const restTurnAlpha = 1 - Math.exp(-3.0 * dt);
-        this.smoothForward.lerp(tileFwd, restTurnAlpha).normalize();
+        const targetAngle = directionToAngle(tileFwd);
+        const angleGap = Math.abs(shortestAngleDelta(this.smoothTrackAngle, targetAngle));
+        // Rotate decisively via shortest-angle (never stalls at 180° when switching across board!)
+        const restTurnRate = angleGap > Math.PI * 0.4 ? 7.0 : 3.8;
+        const restTurnAlpha = 1 - Math.exp(-restTurnRate * dt);
+        this.smoothTrackAngle += shortestAngleDelta(this.smoothTrackAngle, targetAngle) * restTurnAlpha;
       }
-      const outward = forwardToBoardOutward(this.smoothForward);
+      const smoothFwd = angleToForward(this.smoothTrackAngle);
+      const outward = forwardToBoardOutward(smoothFwd);
       const idleFloatY = Math.sin(elapsedSec * 1.05) * 0.055;
 
       desiredPos
         .copy(rest.characterPos)
-        .addScaledVector(outward, 5.4)
-        .addScaledVector(this.smoothForward, -5.6);
-      desiredPos.y = 6.6 + idleFloatY;
+        .addScaledVector(outward, 4.2)
+        .addScaledVector(smoothFwd, -6.4);
+      desiredPos.y = 6.7 + idleFloatY;
 
       // Zero look-ahead at rest: cleanly centered on the character with no residual turn
       desiredLook.set(rest.characterPos.x, 0.65, rest.characterPos.z);
       targetRoll = 0;
-      posRate = 2.8;
-      lookRate = 4.2;
+
+      // Glide briskly when switching to another player across the board, then ease softly when settled
+      const lookGap = this.camLook.distanceTo(desiredLook);
+      posRate = lookGap > 2.5 ? 5.6 : 3.0;
+      lookRate = lookGap > 2.5 ? 10.5 : 4.8;
+      this.lastMode = 'rest';
     }
 
     const posAlpha = 1 - Math.exp(-posRate * dt);

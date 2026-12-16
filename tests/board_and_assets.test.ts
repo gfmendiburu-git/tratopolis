@@ -601,7 +601,214 @@ describe('Tudela board data, 3D layout, asset normalization, and dice physics', 
     }
     expect(minClearanceCorner).toBeGreaterThanOrEqual(0.54);
   });
+
+  it('keeps hero centered across all 40 tiles, 180-degree player switches, and dice-to-travel handoffs on every board side', () => {
+    const layout = buildBoardLayout();
+    const dt = 1 / 60;
+
+    // 1. Full 40-tile lap across all 4 sides and all 4 corners on narrow 21:9 portrait phone
+    const lapIndices = [...Array.from({ length: 40 }, (_, i) => i), 0];
+    const lapPlan = buildCharacterMovementPlan({
+      tileIndices: lapIndices,
+      layout,
+      startPos: layout[0].center.clone().setY(0.09),
+      endPos: layout[0].center.clone().setY(0.09),
+      style: 'jump',
+      directToJail: false,
+    });
+
+    const lapDir = new CameraDirector();
+    lapDir.snapToRest({ characterPos: layout[0].center.clone().setY(0.09), tileForward: layout[0].forwardTangent });
+    const cam21x9 = new THREE.PerspectiveCamera(40, 360 / 840, 0.5, 220);
+
+    let lapMaxNdcX = 0;
+    let lapMaxNdcY = 0;
+    let traveled = 0;
+    let prev = layout[0].center.clone().setY(0.09);
+
+    for (let t = 0; t <= lapPlan.totalDuration; t += dt) {
+      const s = sampleMovementPlan(lapPlan, t);
+      traveled += s.position.distanceTo(prev);
+      prev.copy(s.position);
+
+      const frame = lapDir.update({
+        dt,
+        elapsedSec: t,
+        aspect: 360 / 840,
+        overviewMode: false,
+        dice: null,
+        travel: {
+          position: s.position,
+          direction: s.direction,
+          progress: s.progress,
+          traveledDistance: traveled,
+          curvature: s.curvature,
+          backward: false,
+        },
+        buildFocus: null,
+        rest: { characterPos: s.position, tileForward: s.direction },
+      });
+
+      cam21x9.position.copy(frame.position);
+      cam21x9.lookAt(frame.lookAt);
+      cam21x9.rotateZ(frame.roll);
+      cam21x9.updateMatrixWorld(true);
+
+      const torso = new THREE.Vector3(s.position.x, 0.72 + s.hopY, s.position.z).project(cam21x9);
+      lapMaxNdcX = Math.max(lapMaxNdcX, Math.abs(torso.x));
+      lapMaxNdcY = Math.max(lapMaxNdcY, Math.abs(torso.y));
+    }
+    expect(lapMaxNdcX).toBeLessThan(0.28);
+    expect(lapMaxNdcY).toBeLessThan(0.3);
+
+    // 2. 180-degree opposite-side player switch (Bottom tile 4 -> Top tile 24, and Left 14 -> Right 34)
+    for (const [fromIdx, toIdx] of [
+      [4, 24],
+      [14, 34],
+    ] as const) {
+      const dir = new CameraDirector();
+      dir.snapToRest({
+        characterPos: layout[fromIdx].center.clone().setY(0.09),
+        tileForward: layout[fromIdx].forwardTangent,
+      });
+
+      const targetPos = layout[toIdx].center.clone().setY(0.09);
+      let frame!: ReturnType<CameraDirector['update']>;
+      for (let i = 0; i < 150; i++) {
+        frame = dir.update({
+          dt,
+          elapsedSec: i * dt,
+          aspect: 393 / 873,
+          overviewMode: false,
+          dice: null,
+          travel: null,
+          buildFocus: null,
+          rest: { characterPos: targetPos, tileForward: layout[toIdx].forwardTangent },
+        });
+      }
+
+      // Camera MUST have turned 180° to sit strictly BEHIND the opposite-side player (ZERO antipodal lock!)
+      const rel = frame.position.clone().sub(targetPos).setY(0);
+      expect(rel.dot(layout[toIdx].forwardTangent)).toBeLessThan(-4.5);
+      expect(rel.dot(layout[toIdx].outwardNormal)).toBeGreaterThan(3.0);
+
+      const cam = new THREE.PerspectiveCamera(40, 393 / 873, 0.5, 220);
+      cam.position.copy(frame.position);
+      cam.lookAt(frame.lookAt);
+      cam.updateMatrixWorld(true);
+      const ndc = new THREE.Vector3(targetPos.x, 0.65, targetPos.z).project(cam);
+      expect(Math.abs(ndc.x)).toBeLessThan(0.05);
+      expect(Math.abs(ndc.y)).toBeLessThan(0.1);
+    }
+
+    // 3. Dice plaza -> travel handoff on EVERY single side of the board (Bottom, Left, Top, Right)
+    for (const startIdx of [4, 14, 24, 34]) {
+      const dir = new CameraDirector();
+      dir.snapToRest({
+        characterPos: layout[(startIdx + 20) % 40].center.clone().setY(0.09),
+        tileForward: layout[(startIdx + 20) % 40].forwardTangent,
+      });
+
+      // Simulate dice rolling in the central plaza for 1.5s
+      for (let i = 0; i < 90; i++) {
+        dir.update({
+          dt,
+          elapsedSec: i * dt,
+          aspect: 393 / 873,
+          overviewMode: false,
+          dice: {
+            die1Pos: new THREE.Vector3(-0.7, 0.5, 0.3),
+            die2Pos: new THREE.Vector3(0.8, 0.5, -0.2),
+            elapsed: i * dt,
+          },
+          travel: null,
+          buildFocus: null,
+          rest: {
+            characterPos: layout[startIdx].center.clone().setY(0.09),
+            tileForward: layout[startIdx].forwardTangent,
+          },
+        });
+      }
+
+      // 0.36s lead-in + 8-tile move wrapping around a corner
+      const tileIndices = Array.from({ length: 9 }, (_, k) => (startIdx + k) % 40);
+      const startPos = layout[startIdx].center.clone().setY(0.09);
+      const endPos = layout[tileIndices[tileIndices.length - 1]].center.clone().setY(0.09);
+      const plan = buildCharacterMovementPlan({
+        tileIndices,
+        layout,
+        startPos,
+        endPos,
+        style: 'jump',
+        directToJail: false,
+      });
+
+      const cam = new THREE.PerspectiveCamera(40, 393 / 873, 0.5, 220);
+      // Lead-in frames (0.36s)
+      const s0 = sampleMovementPlan(plan, 0);
+      for (let i = 0; i < 22; i++) {
+        dir.update({
+          dt,
+          elapsedSec: 1.5 + i * dt,
+          aspect: 393 / 873,
+          overviewMode: false,
+          dice: null,
+          travel: {
+            position: s0.position,
+            direction: s0.direction,
+            progress: 0,
+            traveledDistance: 0,
+            curvature: 0,
+            backward: false,
+          },
+          buildFocus: null,
+          rest: { characterPos: s0.position, tileForward: s0.direction },
+        });
+      }
+
+      // Travel frames: verify hero stays centered on EVERY frame on all 4 sides!
+      let maxSideNdcX = 0;
+      let maxSideNdcY = 0;
+      let distAcc = 0;
+      let lastP = startPos.clone();
+      for (let t = 0; t <= plan.totalDuration; t += dt) {
+        const s = sampleMovementPlan(plan, t);
+        distAcc += s.position.distanceTo(lastP);
+        lastP.copy(s.position);
+
+        const frame = dir.update({
+          dt,
+          elapsedSec: 1.86 + t,
+          aspect: 393 / 873,
+          overviewMode: false,
+          dice: null,
+          travel: {
+            position: s.position,
+            direction: s.direction,
+            progress: s.progress,
+            traveledDistance: distAcc,
+            curvature: s.curvature,
+            backward: false,
+          },
+          buildFocus: null,
+          rest: { characterPos: s.position, tileForward: s.direction },
+        });
+
+        cam.position.copy(frame.position);
+        cam.lookAt(frame.lookAt);
+        cam.rotateZ(frame.roll);
+        cam.updateMatrixWorld(true);
+        const torso = new THREE.Vector3(s.position.x, 0.72 + s.hopY, s.position.z).project(cam);
+        maxSideNdcX = Math.max(maxSideNdcX, Math.abs(torso.x));
+        maxSideNdcY = Math.max(maxSideNdcY, Math.abs(torso.y));
+      }
+
+      expect(maxSideNdcX).toBeLessThan(0.32);
+      expect(maxSideNdcY).toBeLessThan(0.32);
+    }
+  });
 });
+
 
 
 

@@ -669,7 +669,7 @@ export class BoardSceneController {
       playerId: req.playerId,
       plan,
       endPos,
-      leadInRemaining: cameFromDice ? 0.22 : 0,
+      leadInRemaining: cameFromDice ? 0.36 : 0,
       elapsed: 0,
       traveledDistance: 0,
       lastSamplePos: startPos.clone(),
