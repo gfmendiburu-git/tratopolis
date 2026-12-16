@@ -159,6 +159,7 @@ export function createInitialGameState(
     bankruptcyAuctionQueue: [],
     pendingBuyTile: null,
     pendingTaxTile: null,
+    pendingChest: null,
     pendingCard: null,
     debt: null,
     mortgageTransfers: [],
@@ -225,6 +226,7 @@ function finishGameOver(
   state.auction = null;
   state.pendingBuyTile = null;
   state.pendingTaxTile = null;
+  state.pendingChest = null;
   state.pendingCard = null;
   state.debt = null;
   state.tradeOffer = null;
@@ -551,6 +553,24 @@ function movePlayerBackward(
   });
 }
 
+function openBonusChest(
+  state: GameState,
+  player: PlayerState,
+  tileIndex: number,
+  title: string,
+  basePrizes: [number, number, number],
+): void {
+  const { shuffled, nextState } = shuffleDeterministic(basePrizes, state.rngState);
+  state.rngState = nextState;
+  state.pendingChest = {
+    playerId: player.id,
+    tileIndex,
+    title,
+    prizes: [shuffled[0], shuffled[1], shuffled[2]],
+  };
+  state.phase = 'bonus_chest';
+}
+
 function resolveLandingTile(
   state: GameState,
   city: NormalizedCityData,
@@ -561,7 +581,8 @@ function resolveLandingTile(
 
   switch (tile.kind) {
     case 'start': {
-      advancePhaseAfterResolution(state, city, newEvents);
+      // Exact landing on Salida awards a thrilling 3-chest treasure pick on top of passing bonus!
+      openBonusChest(state, player, tile.index, '¡Cofres de Salida!', [40, 85, 150]);
       return;
     }
 
@@ -595,33 +616,9 @@ function resolveLandingTile(
     }
 
     case 'tax': {
-      if (tile.tax_choice) {
-        state.pendingTaxTile = tile.index;
-        state.phase = 'tax_choice';
-        return;
-      }
-      const taxAmount = tile.amount ?? 100;
-      const paid = chargeOrCreateDebt(
-        state,
-        city,
-        player,
-        'bank',
-        taxAmount,
-        tile.name,
-        tile.contributes_to_pot === true,
-        state.pendingExtraRoll ? 'awaiting_roll' : 'turn_end',
-        newEvents,
-      );
-      if (paid) {
-        pushEvent(state, newEvents, {
-          type: 'tax_paid',
-          actorId: player.id,
-          tileIndex: tile.index,
-          amount: taxAmount,
-          message: `${player.name} paga ${taxAmount} € por ${tile.name}.`,
-        });
-        advancePhaseAfterResolution(state, city, newEvents);
-      }
+      // Every tax tile launches the interactive Tax Minigame (keeping fixed / 10% modes supported)
+      state.pendingTaxTile = tile.index;
+      state.phase = 'tax_choice';
       return;
     }
 
@@ -638,7 +635,21 @@ function resolveLandingTile(
         state.phase = 'buy_decision';
         return;
       }
-      if (prop.ownerId === player.id || prop.mortgaged) {
+      if (prop.ownerId === player.id) {
+        if (!prop.mortgaged && (tile.group === 'rail' || tile.group === 'utility')) {
+          openBonusChest(
+            state,
+            player,
+            tile.index,
+            tile.group === 'rail' ? '¡Cofres de tu Estación!' : '¡Cofres de tu Compañía!',
+            [30, 65, 120],
+          );
+          return;
+        }
+        advancePhaseAfterResolution(state, city, newEvents);
+        return;
+      }
+      if (prop.mortgaged) {
         advancePhaseAfterResolution(state, city, newEvents);
         return;
       }
@@ -815,6 +826,9 @@ export function getExpectedActorIds(state: GameState): string[] {
   }
   if (state.phase === 'trade_offer' && state.tradeOffer) {
     return [state.tradeOffer.toPlayerId];
+  }
+  if (state.phase === 'bonus_chest' && state.pendingChest) {
+    return [state.pendingChest.playerId];
   }
   return [getCurrentPlayer(state).id];
 }
@@ -1249,9 +1263,61 @@ export function applyCommand(prevState: GameState, command: GameCommand): Comman
       const tile = city.tiles[state.pendingTaxTile];
       const fixedAmount = tile.amount ?? 200;
       const percentAmount = Math.floor(calculateNetWorth(state, actor.id, city) * 0.1);
-      const amount = command.mode === 'percent' ? percentAmount : fixedAmount;
       state.pendingTaxTile = null;
 
+      if (command.mode === 'minigame') {
+        const tier = command.tier ?? 'full';
+        if (tier === 'gold') {
+          const refund = 50;
+          actor.cash += refund;
+          pushEvent(state, newEvents, {
+            type: 'tax_paid',
+            actorId: actor.id,
+            tileIndex: tile.index,
+            amount: 0,
+            message: `¡Deducción dorada! ${actor.name} esquiva ${tile.name} y recibe +${refund} €.`,
+          });
+          pushEvent(state, newEvents, {
+            type: 'cash_delta',
+            actorId: actor.id,
+            amount: refund,
+            message: `+${refund} € de devolución fiscal.`,
+          });
+          advancePhaseAfterResolution(state, city, newEvents);
+          state.seq += 1;
+          return { ok: true, state, newEvents };
+        }
+
+        const amount = tier === 'silver' ? Math.round(fixedAmount * 0.5) : fixedAmount;
+        const paid = chargeOrCreateDebt(
+          state,
+          city,
+          actor,
+          'bank',
+          amount,
+          `${tile.name} (${tier === 'silver' ? '50 % descuento' : `${fixedAmount} €`})`,
+          tile.contributes_to_pot === true,
+          state.pendingExtraRoll ? 'awaiting_roll' : 'turn_end',
+          newEvents,
+        );
+        if (paid) {
+          pushEvent(state, newEvents, {
+            type: 'tax_paid',
+            actorId: actor.id,
+            tileIndex: tile.index,
+            amount,
+            message:
+              tier === 'silver'
+                ? `¡Descuento 50 %! ${actor.name} paga solo ${amount} € por ${tile.name}.`
+                : `${actor.name} paga ${amount} € por ${tile.name}.`,
+          });
+          advancePhaseAfterResolution(state, city, newEvents);
+        }
+        state.seq += 1;
+        return { ok: true, state, newEvents };
+      }
+
+      const amount = command.mode === 'percent' ? percentAmount : fixedAmount;
       const paid = chargeOrCreateDebt(
         state,
         city,
@@ -1273,6 +1339,41 @@ export function applyCommand(prevState: GameState, command: GameCommand): Comman
         });
         advancePhaseAfterResolution(state, city, newEvents);
       }
+
+      state.seq += 1;
+      return { ok: true, state, newEvents };
+    }
+
+    case 'pick_chest': {
+      if (state.phase !== 'bonus_chest' || !state.pendingChest) {
+        return fail(prevState, 'WRONG_PHASE', 'No hay cofres de premio pendientes.');
+      }
+      if (state.pendingChest.playerId !== actor.id) {
+        return fail(prevState, 'NOT_YOUR_TURN', 'Estos cofres pertenecen a otro jugador.');
+      }
+      const idx = command.chestIndex;
+      if (idx !== 0 && idx !== 1 && idx !== 2) {
+        return fail(prevState, 'INVALID_CHEST', 'Cofre no válido.');
+      }
+      const chest = state.pendingChest;
+      const prize = chest.prizes[idx];
+      state.pendingChest = null;
+      actor.cash += prize;
+
+      pushEvent(state, newEvents, {
+        type: 'chest_won',
+        actorId: actor.id,
+        tileIndex: chest.tileIndex,
+        amount: prize,
+        message: `¡${actor.name} abre un cofre y gana +${prize} €!`,
+      });
+      pushEvent(state, newEvents, {
+        type: 'cash_delta',
+        actorId: actor.id,
+        amount: prize,
+        message: `+${prize} € del cofre del tesoro.`,
+      });
+      advancePhaseAfterResolution(state, city, newEvents);
 
       state.seq += 1;
       return { ok: true, state, newEvents };

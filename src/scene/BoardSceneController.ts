@@ -116,8 +116,15 @@ interface ImpactRingVisual {
 
 interface BuildingPopVisual {
   object: THREE.Object3D;
+  targetY: number;
   age: number;
   duration: number;
+}
+
+interface LandingBeamVisual {
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
 }
 
 function drawRoundedRect(
@@ -595,6 +602,7 @@ export class BoardSceneController {
   private die1Shadow: THREE.Mesh;
   private die2Shadow: THREE.Mesh;
   private impactRings: ImpactRingVisual[] = [];
+  private landingBeams: LandingBeamVisual[] = [];
   private dustPuffs: DustPuffVisual[] = [];
   private celebrationParticles: CelebrationParticleVisual[] = [];
   private spinningProps: THREE.Object3D[] = [];
@@ -1230,8 +1238,9 @@ export class BoardSceneController {
         mesh.rotation.y = slot.rotationY;
         applyWindowGlowToObject(mesh, windowGlow);
         if (builtUp) {
-          mesh.scale.setScalar(0.01);
-          this.buildingPops.push({ object: mesh, age: 0, duration: 0.42 });
+          mesh.position.y = slot.position.y + 1.55;
+          mesh.scale.set(0.65, 1.35, 0.65);
+          this.buildingPops.push({ object: mesh, targetY: slot.position.y, age: 0, duration: 0.56 });
         }
         group.add(mesh);
       });
@@ -1245,8 +1254,9 @@ export class BoardSceneController {
           mesh.rotation.y = slot.rotationY;
           applyWindowGlowToObject(mesh, windowGlow);
           if (isNewest) {
-            mesh.scale.setScalar(0.01);
-            this.buildingPops.push({ object: mesh, age: 0, duration: 0.36 });
+            mesh.position.y = slot.position.y + 1.35;
+            mesh.scale.set(0.7, 1.32, 0.7);
+            this.buildingPops.push({ object: mesh, targetY: slot.position.y, age: 0, duration: 0.50 });
           }
           group.add(mesh);
         });
@@ -1376,6 +1386,23 @@ export class BoardSceneController {
     this.impactRings.push({ mesh: ring, age: 0, maxAge: 0.36 });
   }
 
+  private spawnLandingBeam(pos: [number, number, number], colorHex = '#FFD34E'): void {
+    const beamH = 2.6;
+    const geo = new THREE.CylinderGeometry(0.42, 0.88, beamH, 20, 1, true);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const beam = new THREE.Mesh(geo, mat);
+    beam.position.set(pos[0], pos[1] + beamH * 0.5, pos[2]);
+    this.scene.add(beam);
+    this.landingBeams.push({ mesh: beam, age: 0, maxAge: 0.72 });
+  }
+
   private updateDiceMeshes(t: number): void {
     if (!this.activeDice) return;
     const p1 = new THREE.Vector3();
@@ -1503,7 +1530,13 @@ export class BoardSceneController {
       entry.instance.setAnimationState('idle');
       const destTf = this.layout[destTile];
       if (destTf) {
-        this.spawnImpactRing([destTf.center.x, 0.09, destTf.center.z], 0.65, '#FFD34E');
+        const destDef = this.city.tiles[destTile];
+        const beamColor =
+          destDef?.group && this.city.group_colors[destDef.group]
+            ? this.city.group_colors[destDef.group]
+            : '#FFD34E';
+        this.spawnImpactRing([destTf.center.x, 0.09, destTf.center.z], 0.68, beamColor);
+        this.spawnLandingBeam([destTf.center.x, 0.1, destTf.center.z], beamColor);
       }
       const cb = mv.onComplete;
       this.activeMove = null;
@@ -1749,17 +1782,49 @@ export class BoardSceneController {
       sp.rotation.y += dt * 0.55;
     }
 
-    // Update building pop-in animations
+    // Update building sky-drop & elastic toy squash-and-stretch animations
     for (let i = this.buildingPops.length - 1; i >= 0; i--) {
       const pop = this.buildingPops[i];
       pop.age += dt;
       const p = Math.min(1, pop.age / pop.duration);
-      // Elastic toy pop overshoot
-      const s = p < 0.7 ? (p / 0.7) * 1.15 : 1.15 - ((p - 0.7) / 0.3) * 0.15;
-      pop.object.scale.setScalar(Math.max(0.01, s));
+      if (p < 0.52) {
+        // Gravity fall from above with vertical stretch
+        const fallT = p / 0.52;
+        const dropOffset = (1 - fallT * fallT) * 1.45;
+        pop.object.position.y = pop.targetY + dropOffset;
+        const sx = 0.72 + fallT * 0.28;
+        const sy = 1.32 - fallT * 0.28;
+        pop.object.scale.set(sx, sy, sx);
+      } else {
+        // Bouncy squash on touch then spring back upright
+        const bounceT = (p - 0.52) / 0.48;
+        const damp = Math.exp(-bounceT * 4.2) * Math.sin(bounceT * Math.PI * 2.2);
+        pop.object.position.y = pop.targetY + Math.max(0, Math.sin(bounceT * Math.PI) * 0.14 * (1 - bounceT));
+        const sx = 1 + damp * 0.28;
+        const sy = 1 - damp * 0.26;
+        pop.object.scale.set(Math.max(0.65, sx), Math.max(0.68, sy), Math.max(0.65, sx));
+      }
       if (p >= 1) {
-        pop.object.scale.setScalar(1);
+        pop.object.position.y = pop.targetY;
+        pop.object.scale.set(1, 1, 1);
         this.buildingPops.splice(i, 1);
+      }
+    }
+
+    // Update 3D vertical landing light beams
+    for (let i = this.landingBeams.length - 1; i >= 0; i--) {
+      const b = this.landingBeams[i];
+      b.age += dt;
+      const p = Math.min(1, b.age / b.maxAge);
+      const scaleXZ = 0.72 + p * 0.78;
+      const scaleY = 1.0 + p * 0.35;
+      b.mesh.scale.set(scaleXZ, scaleY, scaleXZ);
+      (b.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * (1 - p) * 0.44;
+      if (p >= 1) {
+        this.scene.remove(b.mesh);
+        b.mesh.geometry.dispose();
+        (b.mesh.material as THREE.Material).dispose();
+        this.landingBeams.splice(i, 1);
       }
     }
 

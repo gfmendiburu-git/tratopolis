@@ -350,4 +350,56 @@ describe('Tratópolis Rules & Economy Engine', () => {
     expect(ticked.state.gameOver?.isTie).toBe(true);
     expect(ticked.state.gameOver?.winnerIds).toHaveLength(3);
   });
+
+  it('resolves Tax Minigame tiers (gold +50 € refund, silver 50% discount, full 100%) and Bonus Treasure Chests', () => {
+    // 1. Gold tier tax deduction waives tax and awards +50 € refund
+    const sGold = makeReadyMatch(901, { parkingPotEnabled: true });
+    const pGold = sGold.players[sGold.currentPlayerIndex];
+    sGold.phase = 'tax_choice';
+    sGold.pendingTaxTile = 4; // Impuesto municipal (200 €)
+    const goldRes = applyCommand(sGold, {
+      type: 'choose_tax',
+      actorId: pGold.id,
+      mode: 'minigame',
+      tier: 'gold',
+    });
+    expect(goldRes.ok).toBe(true);
+    expect(goldRes.state.players[goldRes.state.currentPlayerIndex].cash).toBe(1550);
+    expect(goldRes.state.parkingPot).toBe(0);
+
+    // 2. Silver tier charges 50% (100 €) and adds it to Parking Pot
+    const sSilver = makeReadyMatch(902, { parkingPotEnabled: true });
+    const pSilver = sSilver.players[sSilver.currentPlayerIndex];
+    sSilver.phase = 'tax_choice';
+    sSilver.pendingTaxTile = 4;
+    const silverRes = applyCommand(sSilver, {
+      type: 'choose_tax',
+      actorId: pSilver.id,
+      mode: 'minigame',
+      tier: 'silver',
+    });
+    expect(silverRes.ok).toBe(true);
+    expect(silverRes.state.players[silverRes.state.currentPlayerIndex].cash).toBe(1400);
+    expect(silverRes.state.parkingPot).toBe(100);
+
+    // 3. Bonus Treasure Chest awards exact chosen chest prize and clears pendingChest
+    const sChest = makeReadyMatch(903);
+    const pChest = sChest.players[sChest.currentPlayerIndex];
+    sChest.phase = 'bonus_chest';
+    sChest.pendingChest = {
+      playerId: pChest.id,
+      tileIndex: 5,
+      title: '¡Cofres de tu Estación!',
+      prizes: [30, 120, 65],
+    };
+    const chestRes = applyCommand(sChest, {
+      type: 'pick_chest',
+      actorId: pChest.id,
+      chestIndex: 1,
+    });
+    expect(chestRes.ok).toBe(true);
+    expect(chestRes.state.pendingChest).toBeNull();
+    expect(chestRes.state.players[chestRes.state.currentPlayerIndex].cash).toBe(1620);
+    expect(chestRes.newEvents.some((e) => e.type === 'chest_won' && e.amount === 120)).toBe(true);
+  });
 });

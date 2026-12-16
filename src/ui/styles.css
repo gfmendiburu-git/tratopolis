@@ -2306,6 +2306,582 @@ input {
   flex-shrink: 0;
 }
 
+/* ============================================================
+   EFECTO DICE DREAMS: VISUAL CARDS, MINIGAMES, FLYING COINS,
+   COMIC CELEBRATION BANNERS & CANDY-GLOSS POLISH
+   ============================================================ */
+
+/* Glossy pill specular highlight on primary toy buttons */
+.toy-btn::before {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: calc(5 * var(--u));
+  height: 36%;
+  border-radius: calc(24 * var(--u));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 100%);
+  pointer-events: none;
+}
+
+.toy-btn-hero-roll {
+  min-height: calc(108 * var(--u));
+  font-size: calc(40 * var(--u));
+  animation: heroRollBreathe 1.9s ease-in-out infinite;
+}
+
+@keyframes heroRollBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+.toy-btn-hero-roll:active:not(:disabled) {
+  animation: none;
+  transform: scaleX(1.06) scaleY(0.92) translateY(calc(4 * var(--u)));
+}
+
+/* Candy-gloss HUD coin highlight */
+.hud-coin-mini {
+  display: inline-block;
+  margin-right: calc(4 * var(--u));
+  font-size: calc(21 * var(--u));
+  vertical-align: middle;
+}
+
+/* ---------- ULTRA-VISUAL BUY PROPERTY CARD ---------- */
+.visual-price-badge {
+  flex-shrink: 0;
+  padding: calc(10 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(22 * var(--u));
+  background: linear-gradient(180deg, #FFE47A 0%, #FFB824 100%);
+  color: #3D2400;
+  font-family: var(--font-display);
+  font-size: calc(32 * var(--u));
+  border: calc(3 * var(--u)) solid #FFFFFF;
+  box-shadow: 0 calc(5 * var(--u)) 0 rgba(48, 36, 82, 0.25);
+  text-shadow: 0 calc(2 * var(--u)) 0 rgba(255, 255, 255, 0.5);
+}
+
+.visual-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(14 * var(--u));
+  padding: calc(12 * var(--u)) calc(18 * var(--u));
+  border-radius: calc(20 * var(--u));
+  background: rgba(255, 255, 255, 0.88);
+  border: calc(3 * var(--u)) solid rgba(48, 36, 82, 0.08);
+}
+
+.visual-group-row.completes-group {
+  background: linear-gradient(90deg, #FFF5C2 0%, #FFE47A 100%);
+  border-color: #F4A900;
+  animation: heroRollBreathe 1.4s ease-in-out infinite;
+}
+
+.visual-group-dots {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+}
+
+.vg-dot {
+  width: calc(36 * var(--u));
+  height: calc(36 * var(--u));
+  border-radius: 50%;
+  border: calc(4 * var(--u)) solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: calc(20 * var(--u));
+  color: #FFFFFF;
+  box-shadow: 0 calc(3 * var(--u)) 0 rgba(48, 36, 82, 0.16);
+}
+
+.vg-dot.target {
+  color: var(--plum);
+  border-style: dashed;
+  transform: scale(1.12);
+}
+
+.vg-label {
+  font-weight: 900;
+  font-size: calc(22 * var(--u));
+  color: var(--plum);
+}
+
+.visual-stat-grid {
+  display: grid;
+  gap: calc(12 * var(--u));
+}
+
+.visual-stat-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.visual-stat-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.visual-stat-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+
+.visual-stat-tile {
+  background: #FFFFFF;
+  border-radius: calc(22 * var(--u));
+  padding: calc(14 * var(--u)) calc(10 * var(--u));
+  border: calc(3 * var(--u)) solid rgba(48, 36, 82, 0.08);
+  box-shadow: 0 calc(5 * var(--u)) 0 rgba(48, 36, 82, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: calc(4 * var(--u));
+}
+
+.visual-stat-tile.highlight {
+  background: linear-gradient(180deg, #FFFDF0 0%, #FFF2B8 100%);
+  border-color: #F3B828;
+}
+
+.vst-icon {
+  font-size: calc(30 * var(--u));
+  line-height: 1.05;
+}
+
+.vst-label {
+  font-size: calc(18 * var(--u));
+  font-weight: 800;
+  color: var(--plum-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.vst-val {
+  font-family: var(--font-display);
+  font-size: calc(25 * var(--u));
+  color: var(--plum);
+}
+
+.visual-meta-strip {
+  display: flex;
+  justify-content: space-around;
+  gap: calc(12 * var(--u));
+  padding: calc(8 * var(--u)) calc(14 * var(--u));
+  border-radius: calc(16 * var(--u));
+  background: rgba(48, 36, 82, 0.06);
+  font-weight: 800;
+  font-size: calc(20 * var(--u));
+  color: var(--plum-muted);
+}
+
+/* ---------- ULTRA-VISUAL LUCK / COMMUNITY HERO BADGE ---------- */
+.pack-visual-hero {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.pack-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(14 * var(--u));
+  padding: calc(14 * var(--u)) calc(28 * var(--u));
+  border-radius: calc(26 * var(--u));
+  border: calc(4 * var(--u)) solid #FFFFFF;
+  box-shadow: 0 calc(7 * var(--u)) 0 rgba(48, 36, 82, 0.18);
+}
+
+.pack-hero-badge.tone-gain {
+  background: linear-gradient(135deg, #2AD8A8 0%, #19B484 100%);
+  color: #FFFFFF;
+}
+
+.pack-hero-badge.tone-loss {
+  background: linear-gradient(135deg, #FF668A 0%, #E83862 100%);
+  color: #FFFFFF;
+}
+
+.pack-hero-badge.tone-gold {
+  background: linear-gradient(135deg, #FFE169 0%, #FFA91C 100%);
+  color: #3D2400;
+}
+
+.pack-hero-badge.tone-move {
+  background: linear-gradient(135deg, #32D0FF 0%, #1C8DF5 100%);
+  color: #FFFFFF;
+}
+
+.pack-hero-icon {
+  font-size: calc(40 * var(--u));
+  line-height: 1;
+}
+
+.pack-hero-num {
+  font-size: calc(40 * var(--u));
+  color: inherit;
+  text-shadow: 0 calc(3 * var(--u)) 0 rgba(48, 36, 82, 0.25);
+}
+
+.pack-card-copy {
+  text-align: center;
+  font-size: calc(25 * var(--u));
+}
+
+/* ---------- TAX TIMING BAR & 3-CHEST MINIGAMES ---------- */
+.minigame-card {
+  overflow: hidden;
+}
+
+.mg-sub-pill {
+  margin-top: calc(4 * var(--u));
+  font-weight: 800;
+  font-size: calc(21 * var(--u));
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.mg-body {
+  align-items: center;
+  gap: calc(20 * var(--u));
+}
+
+.mg-tier-legend {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: calc(6 * var(--u));
+}
+
+.mg-leg-pill {
+  flex: 1;
+  text-align: center;
+  padding: calc(6 * var(--u)) calc(4 * var(--u));
+  border-radius: calc(12 * var(--u));
+  font-weight: 900;
+  font-size: calc(18 * var(--u));
+}
+
+.mg-leg-pill.leg-full { background: #FFE0E8; color: #C52852; }
+.mg-leg-pill.leg-silver { background: #D7F7FF; color: #0B789E; }
+.mg-leg-pill.leg-gold { background: #FFE87A; color: #6B4200; }
+
+.tax-meter-track {
+  position: relative;
+  width: 100%;
+  height: calc(74 * var(--u));
+  border-radius: calc(38 * var(--u));
+  border: calc(5 * var(--u)) solid #FFFFFF;
+  box-shadow:
+    inset 0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(48, 36, 82, 0.28),
+    0 calc(7 * var(--u)) 0 rgba(48, 36, 82, 0.16);
+  overflow: hidden;
+  background: #FF4B78;
+}
+
+.tax-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.tax-zone-full {
+  inset: 0;
+  background: linear-gradient(180deg, #FF6D91 0%, #E83862 100%);
+}
+
+.tax-zone-silver {
+  left: 22.5%;
+  width: 55%;
+  background: linear-gradient(180deg, #3BE0FF 0%, #1FB8E8 100%);
+  border-left: calc(3 * var(--u)) solid rgba(255, 255, 255, 0.65);
+  border-right: calc(3 * var(--u)) solid rgba(255, 255, 255, 0.65);
+}
+
+.tax-zone-gold {
+  left: 39.5%;
+  width: 21%;
+  background: linear-gradient(180deg, #FFF18A 0%, #FFB800 100%);
+  border-left: calc(4 * var(--u)) solid #FFFFFF;
+  border-right: calc(4 * var(--u)) solid #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 calc(20 * var(--u)) rgba(255, 211, 78, 0.85);
+}
+
+.tax-gold-star {
+  font-size: calc(36 * var(--u));
+  color: #FFFFFF;
+  text-shadow: 0 calc(3 * var(--u)) 0 rgba(133, 77, 0, 0.55);
+}
+
+.tax-meter-needle {
+  position: absolute;
+  top: calc(-4 * var(--u));
+  bottom: calc(-4 * var(--u));
+  width: calc(16 * var(--u));
+  margin-left: calc(-8 * var(--u));
+  border-radius: calc(10 * var(--u));
+  background: #FFFFFF;
+  border: calc(4 * var(--u)) solid var(--plum);
+  box-shadow: 0 0 calc(14 * var(--u)) rgba(255, 255, 255, 0.9);
+  z-index: 4;
+}
+
+.tax-meter-needle.needle-stopped {
+  transform: scale(1.16);
+  background: #FFE566;
+}
+
+.mg-actions-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(12 * var(--u));
+}
+
+.mg-stop-btn {
+  width: 100%;
+}
+
+.mg-classic-link {
+  background: transparent;
+  border: none;
+  color: var(--plum-muted);
+  font-weight: 800;
+  font-size: calc(21 * var(--u));
+  text-decoration: underline;
+  cursor: pointer;
+  padding: calc(4 * var(--u)) calc(12 * var(--u));
+}
+
+.mg-result-burst {
+  width: 100%;
+  text-align: center;
+  padding: calc(16 * var(--u)) calc(20 * var(--u));
+  border-radius: calc(24 * var(--u));
+  border: calc(4 * var(--u)) solid #FFFFFF;
+  animation: comicPopIn 0.32s cubic-bezier(0.22, 1.35, 0.45, 1) forwards;
+}
+
+.mg-result-burst.tier-gold {
+  background: linear-gradient(135deg, #FFE46E 0%, #FFA91C 100%);
+  color: #3D2400;
+}
+
+.mg-result-burst.tier-silver {
+  background: linear-gradient(135deg, #3BE0FF 0%, #1CA8E8 100%);
+  color: #FFFFFF;
+}
+
+.mg-result-burst.tier-full {
+  background: linear-gradient(135deg, #FF6D91 0%, #E83862 100%);
+  color: #FFFFFF;
+}
+
+.mg-result-main {
+  font-size: calc(38 * var(--u));
+  color: inherit;
+  text-shadow: 0 calc(3 * var(--u)) 0 rgba(48, 36, 82, 0.25);
+}
+
+.mg-result-sub {
+  font-weight: 900;
+  font-size: calc(22 * var(--u));
+  margin-top: calc(4 * var(--u));
+}
+
+/* 3-Chest Treasure Pick */
+.chest-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(14 * var(--u));
+}
+
+.chest-slot {
+  background: linear-gradient(180deg, #FFFDF5 0%, #FFEBB3 100%);
+  border: calc(4 * var(--u)) solid #FFFFFF;
+  border-radius: calc(26 * var(--u));
+  padding: calc(16 * var(--u)) calc(10 * var(--u));
+  box-shadow: 0 calc(7 * var(--u)) 0 rgba(48, 36, 82, 0.16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(8 * var(--u));
+  cursor: pointer;
+  transition: transform 0.16s ease, opacity 0.22s ease;
+}
+
+.chest-slot.bouncing {
+  animation: chestIdleHop 1.35s ease-in-out infinite;
+}
+
+@keyframes chestIdleHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(calc(-10 * var(--u))) scale(1.04); }
+  70% { transform: translateY(0) scale(0.98); }
+}
+
+.chest-slot.picked {
+  background: linear-gradient(180deg, #FFF7BD 0%, #FFD042 100%);
+  border-color: #FFFFFF;
+  transform: scale(1.09);
+  box-shadow:
+    0 0 calc(26 * var(--u)) rgba(255, 208, 66, 0.9),
+    0 calc(8 * var(--u)) 0 rgba(160, 96, 0, 0.3);
+}
+
+.chest-slot.unpicked {
+  opacity: 0.56;
+  transform: scale(0.94);
+}
+
+.chest-svg {
+  width: calc(122 * var(--u));
+  height: calc(106 * var(--u));
+}
+
+.chest-tap-pill {
+  width: calc(44 * var(--u));
+  height: calc(44 * var(--u));
+  border-radius: 50%;
+  background: linear-gradient(135deg, #24CAFA 0%, #1B8CF5 100%);
+  color: #FFFFFF;
+  font-family: var(--font-display);
+  font-size: calc(28 * var(--u));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: calc(3 * var(--u)) solid #FFFFFF;
+}
+
+.chest-prize-tag {
+  font-family: var(--font-display);
+  font-size: calc(26 * var(--u));
+  color: var(--plum-muted);
+}
+
+.chest-prize-tag.won {
+  font-size: calc(32 * var(--u));
+  color: #169B6E;
+  text-shadow: 0 calc(2 * var(--u)) 0 #FFFFFF;
+}
+
+/* ---------- FLYING GOLD COINS TO HUD ---------- */
+.flying-coins-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 44;
+  overflow: hidden;
+}
+
+.flying-coin {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #FFF7B2 0%, #FFD34E 50%, #E09309 100%);
+  border: calc(4 * var(--u)) solid #FFFDF0;
+  box-shadow:
+    0 calc(4 * var(--u)) calc(12 * var(--u)) rgba(214, 134, 0, 0.55),
+    inset 0 calc(-3 * var(--u)) 0 rgba(168, 96, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFF9D6;
+  font-family: var(--font-display);
+  font-size: calc(22 * var(--u));
+  opacity: 0;
+  animation: coinArcToHud 0.88s cubic-bezier(0.22, 0.85, 0.36, 1) forwards;
+}
+
+@keyframes coinArcToHud {
+  0% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--spread-x) * 0.3), calc(-50% + 40 * var(--u))) scale(0.35) rotateY(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--spread-x)), calc(-50% - 45 * var(--u))) scale(1.18) rotateY(160deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--spread-x) * 0.4), calc(-50% - 340 * var(--u))) scale(0.95) rotateY(540deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 540 * var(--u))) scale(0.55) rotateY(720deg);
+  }
+}
+
+/* ---------- COMIC CELEBRATION SPLASH BANNER ---------- */
+.comic-celebration-banner {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  transform: translateX(-50%);
+  z-index: 46;
+  pointer-events: none;
+  padding: calc(18 * var(--u)) calc(38 * var(--u));
+  border-radius: calc(34 * var(--u));
+  border: calc(6 * var(--u)) solid #FFFFFF;
+  text-align: center;
+  min-width: calc(360 * var(--u));
+  box-shadow:
+    0 calc(12 * var(--u)) 0 rgba(48, 36, 82, 0.28),
+    0 0 calc(40 * var(--u)) rgba(255, 211, 78, 0.55);
+  animation: comicPopIn 0.34s cubic-bezier(0.2, 1.45, 0.42, 1) forwards;
+}
+
+.comic-celebration-banner.tone-gold {
+  background: linear-gradient(135deg, #FFE66E 0%, #FF9F1C 100%);
+  color: #3D2400;
+}
+
+.comic-celebration-banner.tone-mint {
+  background: linear-gradient(135deg, #32E6B2 0%, #15B084 100%);
+  color: #FFFFFF;
+}
+
+.comic-celebration-banner.tone-cyan {
+  background: linear-gradient(135deg, #42DAFF 0%, #1B8CF5 100%);
+  color: #FFFFFF;
+}
+
+.comic-celebration-banner.tone-coral {
+  background: linear-gradient(135deg, #FF7094 0%, #E83862 100%);
+  color: #FFFFFF;
+}
+
+.comic-banner-title {
+  font-size: calc(44 * var(--u));
+  line-height: 1.05;
+  color: inherit;
+  text-shadow: 0 calc(4 * var(--u)) 0 rgba(48, 36, 82, 0.25);
+}
+
+.comic-banner-sub {
+  margin-top: calc(4 * var(--u));
+  font-weight: 900;
+  font-size: calc(25 * var(--u));
+  opacity: 0.96;
+}
+
+@keyframes comicPopIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.45) rotate(-5deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.08) rotate(1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1) rotate(0deg);
+  }
+}
+
+
 
 
 

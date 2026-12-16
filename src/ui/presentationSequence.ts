@@ -33,6 +33,7 @@ export interface RollPresentationPlan {
 const MODAL_PHASES = new Set<GameState['phase']>([
   'buy_decision',
   'tax_choice',
+  'bonus_chest',
   'card_roulette',
   'card_reveal',
   'auction',

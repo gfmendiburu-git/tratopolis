@@ -153,17 +153,29 @@ describe('Numeric Responsive UI Layout, Safe Areas, Long Names, and Scrollable M
     expect(jailPlan.moves[1]).toMatchObject({ fromTile: 30, toTile: 10, directToJail: true });
     expect(jailPlan.arrivalNotice?.tone).toBe('jail');
 
-    // 3. Landing on Wealth Tax (-100 €) defers -100 € and tax notice until arrival
+    // 3. Landing on Wealth Tax (tile 38) opens the interactive Tax Minigame without premature deduction
     const beforeTax = makeActiveState(77);
     const sumTax = peekNextSum(beforeTax);
     beforeTax.players[0].position = 38 - sumTax;
     const resTax = applyCommand(beforeTax, { type: 'roll_dice', actorId: 'p1' });
     expect(resTax.ok).toBe(true);
-    const taxPlan = buildPresentationPlan(resTax.state, resTax.newEvents, true);
-    expect(taxPlan.passStartCash).toHaveLength(0);
-    expect(taxPlan.arrivalCash.map((c) => c.amount)).toEqual([-100]);
-    expect(taxPlan.arrivalNotice?.tone).toBe('loss');
-    expect(taxPlan.arrivalNotice?.title).toContain('Impuesto');
+    expect(resTax.state.phase).toBe('tax_choice');
+    expect(resTax.state.pendingTaxTile).toBe(38);
+    const taxLandingPlan = buildPresentationPlan(resTax.state, resTax.newEvents, true);
+    expect(taxLandingPlan.passStartCash).toHaveLength(0);
+    expect(taxLandingPlan.arrivalCash).toHaveLength(0);
+
+    // Resolving the Tax Minigame (full tier -> -100 €) emits the exact -100 € cash delta and loss notice
+    const resTaxResolved = applyCommand(resTax.state, {
+      type: 'choose_tax',
+      actorId: 'p1',
+      mode: 'minigame',
+      tier: 'full',
+    });
+    expect(resTaxResolved.ok).toBe(true);
+    const taxResolvedPlan = buildPresentationPlan(resTaxResolved.state, resTaxResolved.newEvents, false);
+    expect(taxResolvedPlan.arrivalCash.map((c) => c.amount)).toEqual([-100]);
+    expect(resTaxResolved.newEvents.some((e) => e.type === 'tax_paid' && e.amount === 100)).toBe(true);
   });
 });
 

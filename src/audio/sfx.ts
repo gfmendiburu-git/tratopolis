@@ -922,3 +922,73 @@ export function playCardRevealChimeSfx(isLuck: boolean): void {
     // Silent fallback
   }
 }
+
+/** Crisp ascending metallic "clin-clin-clin!" cascade as flying coins land in the player's HUD bank */
+export function playCoinCascadeSfx(coinCount = 6): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const count = Math.max(3, Math.min(10, coinCount));
+    for (let i = 0; i < count; i++) {
+      const t = now + 0.14 + i * 0.068;
+      const baseFreq = 980 + i * 115;
+      const osc = ctx.createOscillator();
+      const harmonic = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      harmonic.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, t + 0.09);
+      harmonic.frequency.setValueAtTime(baseFreq * 2.01, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.075, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      harmonic.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      harmonic.start(t);
+      osc.stop(t + 0.17);
+      harmonic.stop(t + 0.17);
+    }
+  } catch {
+    // Silent fallback
+  }
+}
+
+/** Juicy tactile feedback when stopping the Tax timing bar or opening a reward chest */
+export function playMinigameHitSfx(tier: 'gold' | 'silver' | 'full'): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes =
+      tier === 'gold'
+        ? [587.33, 739.99, 880, 1174.66, 1479.98]
+        : tier === 'silver'
+          ? [523.25, 659.25, 783.99]
+          : [349.23, 293.66, 246.94];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'full' ? 'sawtooth' : 'triangle';
+      const t = now + idx * (tier === 'gold' ? 0.055 : 0.07);
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(tier === 'full' ? 0.065 : 0.11, t + 0.016);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch {
+    // Silent fallback
+  }
+}
+
+export function playChestOpenSfx(): void {
+  playMinigameHitSfx('gold');
+}
+

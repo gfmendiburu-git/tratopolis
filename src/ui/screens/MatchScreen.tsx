@@ -6,6 +6,7 @@ import {
   decideBotCommand,
   getExpectedActorIds,
   getPlayerProperties,
+  ownsFullGroup,
   type GameCommand,
   type GameEvent,
   type GameState,
@@ -18,6 +19,7 @@ import {
   playCardSlideSfx,
   playCashGainSfx,
   playCashLossSfx,
+  playCoinCascadeSfx,
   playJailSfx,
   playPassedStartSfx,
   playSellOrMortgageSfx,
@@ -108,6 +110,15 @@ export const MatchScreen: React.FC<Props> = ({
   const [diceToast, setDiceToast] = useState<{ d1: number; d2: number; sum: number; isDouble: boolean } | null>(null);
   const [arrivalNotice, setArrivalNotice] = useState<ArrivalNotice | null>(null);
   const [floatingCash, setFloatingCash] = useState<FloatingCashEntry[]>([]);
+  const [flyingCoins, setFlyingCoins] = useState<
+    Array<{ id: number; spreadX: number; delayMs: number; size: number }>
+  >([]);
+  const [celebrationBanner, setCelebrationBanner] = useState<{
+    id: number;
+    title: string;
+    sub?: string;
+    tone: 'gold' | 'mint' | 'cyan' | 'coral';
+  } | null>(null);
   const [revealedPackKey, setRevealedPackKey] = useState<string | null>(null);
 
   const latestStateRef = useRef<GameState>(state);
@@ -115,6 +126,7 @@ export const MatchScreen: React.FC<Props> = ({
 
   const animatingRef = useRef<boolean>(false);
   const sequenceTokenRef = useRef<number>(0);
+  const fxCounterRef = useRef<number>(1);
   const pendingTimersRef = useRef<Set<number>>(new Set());
   const shownCashIdsRef = useRef<Set<number>>(new Set());
   const displayedCashRef = useRef<Record<string, number>>(displayedCash);
@@ -138,12 +150,47 @@ export const MatchScreen: React.FC<Props> = ({
     return id;
   }, []);
 
+  const triggerFlyingCoins = useCallback(
+    (amount: number) => {
+      const count = Math.max(6, Math.min(12, Math.round(amount / 25) + 4));
+      const batch = Array.from({ length: count }, (_, idx) => ({
+        id: ++fxCounterRef.current,
+        spreadX: (idx - (count - 1) / 2) * 28 + (idx % 2 === 0 ? -1 : 1) * 14,
+        delayMs: idx * 52,
+        size: idx % 3 === 0 ? 44 : 38,
+      }));
+      setFlyingCoins((prev) => [...prev.slice(-18), ...batch]);
+      playCoinCascadeSfx(count);
+      const ids = new Set(batch.map((b) => b.id));
+      scheduleTimer(() => {
+        setFlyingCoins((prev) => prev.filter((c) => !ids.has(c.id)));
+      }, 1150 + count * 55);
+    },
+    [scheduleTimer],
+  );
+
+  const triggerCelebrationBanner = useCallback(
+    (title: string, sub: string | undefined, tone: 'gold' | 'mint' | 'cyan' | 'coral') => {
+      const id = ++fxCounterRef.current;
+      setCelebrationBanner({ id, title, sub, tone });
+      scheduleTimer(() => {
+        setCelebrationBanner((cur) => (cur?.id === id ? null : cur));
+      }, 1450);
+    },
+    [scheduleTimer],
+  );
+
   const emitFloatingCash = useCallback(
     (entries: FloatingCashEntry[]) => {
       const fresh = entries.filter((item) => !shownCashIdsRef.current.has(item.id));
       if (fresh.length === 0) return;
+      let maxGain = 0;
       for (const item of fresh) {
         shownCashIdsRef.current.add(item.id);
+        if (item.amount > maxGain) maxGain = item.amount;
+      }
+      if (maxGain > 0) {
+        triggerFlyingCoins(maxGain);
       }
       setFloatingCash((prev) => [...prev, ...fresh]);
       scheduleTimer(() => {
@@ -151,7 +198,7 @@ export const MatchScreen: React.FC<Props> = ({
         setFloatingCash((prev) => prev.filter((item) => !ids.has(item.id)));
       }, 1600);
     },
-    [scheduleTimer],
+    [scheduleTimer, triggerFlyingCoins],
   );
 
   // Clean up all timers on unmount
@@ -296,6 +343,7 @@ export const MatchScreen: React.FC<Props> = ({
         setPresentedState((prev) => applyCashEntriesToSnapshot(prev, plan.passStartCash));
         emitFloatingCash(plan.passStartCash);
         playPassedStartSfx();
+        triggerCelebrationBanner('¡SALIDA!', '+200 €', 'gold');
         const moverId = plan.moves[0]?.playerId ?? state.players[state.currentPlayerIndex]?.id;
         if (moverId) ctrl.triggerCoinBurst(moverId, 10);
       };
@@ -309,6 +357,7 @@ export const MatchScreen: React.FC<Props> = ({
           passStartTriggered = true;
           emitFloatingCash(plan.passStartCash);
           playPassedStartSfx();
+          triggerCelebrationBanner('¡SALIDA!', '+200 €', 'gold');
         }
         if (plan.arrivalCash.length > 0) {
           emitFloatingCash(plan.arrivalCash);
@@ -321,11 +370,16 @@ export const MatchScreen: React.FC<Props> = ({
           playJailSfx();
         } else if (plan.arrivalNotice?.tone === 'gain') {
           playPassedStartSfx();
+          triggerCelebrationBanner('¡BOTE GANADO!', plan.arrivalNotice.detail, 'gold');
           const activeId = latest.players[latest.currentPlayerIndex]?.id;
           if (activeId) ctrl.triggerCoinBurst(activeId, 12);
         } else if (plan.arrivalNotice?.tone === 'loss') {
           playCashLossSfx();
-        } else if (latest.phase === 'buy_decision' || latest.phase === 'tax_choice') {
+        } else if (
+          latest.phase === 'buy_decision' ||
+          latest.phase === 'tax_choice' ||
+          latest.phase === 'bonus_chest'
+        ) {
           playCardSlideSfx();
         } else if (plan.arrivalCash.length > 0) {
           const hasPositive = plan.arrivalCash.some((c) => c.amount > 0);
@@ -395,6 +449,9 @@ export const MatchScreen: React.FC<Props> = ({
               sum: newRoll.sum,
               isDouble: newRoll.isDouble,
             });
+            if (newRoll.isDouble) {
+              triggerCelebrationBanner('¡DOBLES! 🎲', '¡Vuelves a tirar!', 'cyan');
+            }
             scheduleTimer(() => {
               if (seqToken !== sequenceTokenRef.current) return;
               setDiceToast(null);
@@ -408,18 +465,27 @@ export const MatchScreen: React.FC<Props> = ({
       return;
     }
 
-    // Immediate non-travel updates (buy property, build, mortgage, choose tax, cash card, end turn, etc.)
+    // Immediate non-travel updates (buy property, build, mortgage, choose tax, chest win, cash card, end turn, etc.)
     setPresentedState(state);
     ctrl.syncGameState(state);
     if (plan.arrivalCash.length > 0) {
       emitFloatingCash(plan.arrivalCash);
     }
 
-    // Event-driven SFX, 3D celebration bursts & subtle haptics for immediate non-travel actions
+    // Event-driven SFX, 3D celebration bursts, comic banners & subtle haptics for immediate non-travel actions
     if (freshEvents.length > 0) {
       if (freshEvents.some((e) => e.type === 'game_over')) {
         playVictoryFanfareSfx();
         triggerHaptic('victory');
+      } else if (freshEvents.some((e) => e.type === 'chest_won')) {
+        const chestEv = freshEvents.find((e) => e.type === 'chest_won');
+        playPassedStartSfx();
+        triggerHaptic('victory');
+        if (chestEv?.amount) {
+          triggerCelebrationBanner('¡TESORO! 🪙', `+${chestEv.amount} €`, 'gold');
+        }
+        const activeId = state.players[state.currentPlayerIndex]?.id;
+        if (activeId) ctrl.triggerCoinBurst(activeId, 14);
       } else if (freshEvents.some((e) => e.type === 'auction_won')) {
         const aucEv = freshEvents.find((e) => e.type === 'auction_won');
         playAuctionWonSfx();
@@ -433,6 +499,16 @@ export const MatchScreen: React.FC<Props> = ({
         triggerHaptic('success');
         if (buyEv?.tileIndex !== undefined) {
           ctrl.triggerTileCelebration(buyEv.tileIndex, '#2AD8A8', false);
+          const boughtTile = city.tiles[buyEv.tileIndex];
+          if (
+            buyEv.actorId &&
+            boughtTile?.group &&
+            boughtTile.group !== 'rail' &&
+            boughtTile.group !== 'utility' &&
+            ownsFullGroup(state, city, buyEv.actorId, boughtTile.group)
+          ) {
+            triggerCelebrationBanner('¡GRUPO COMPLETO! ★', '¡Alquiler doble y puedes construir!', 'mint');
+          }
         }
       } else if (freshEvents.some((e) => e.type === 'built')) {
         const builtEv = freshEvents.find((e) => e.type === 'built');
@@ -440,6 +516,9 @@ export const MatchScreen: React.FC<Props> = ({
           builtEv?.tileIndex !== undefined ? state.properties[builtEv.tileIndex]?.level ?? 1 : 1;
         playBuildHouseSfx(level >= 5);
         triggerHaptic('build');
+        if (level >= 5) {
+          triggerCelebrationBanner('¡HOTEL! 🏨', '¡Máximo alquiler!', 'gold');
+        }
       } else if (freshEvents.some((e) => e.type === 'sold_building' || e.type === 'mortgaged')) {
         playSellOrMortgageSfx();
         triggerHaptic('tap');
@@ -459,7 +538,7 @@ export const MatchScreen: React.FC<Props> = ({
         }
       }
     }
-  }, [state, lastEvents, emitFloatingCash, scheduleTimer]);
+  }, [state, lastEvents, city, emitFloatingCash, scheduleTimer, triggerCelebrationBanner]);
 
   // Sync movement speed preference to 3D controller
   useEffect(() => {
@@ -524,6 +603,7 @@ export const MatchScreen: React.FC<Props> = ({
     !animating &&
     (state.phase === 'buy_decision' ||
       state.phase === 'tax_choice' ||
+      state.phase === 'bonus_chest' ||
       state.phase === 'card_roulette' ||
       state.phase === 'card_reveal' ||
       state.phase === 'auction' ||
@@ -571,15 +651,17 @@ export const MatchScreen: React.FC<Props> = ({
             state.phase === 'mortgage_transfer' ||
             state.phase === 'trade_offer'
           ? 2300
-          : state.phase === 'debt'
-            ? 1500
-            : state.phase === 'turn_end'
-              ? 1350
-              : state.phase === 'auction'
-                ? 1150
-                : state.phase === 'card_roulette'
-                  ? 950
-                  : 1050;
+          : state.phase === 'bonus_chest'
+            ? 1600
+            : state.phase === 'debt'
+              ? 1500
+              : state.phase === 'turn_end'
+                ? 1350
+                : state.phase === 'auction'
+                  ? 1150
+                  : state.phase === 'card_roulette'
+                    ? 950
+                    : 1050;
 
     const timer = window.setTimeout(() => {
       if (animatingRef.current) return;
@@ -938,6 +1020,7 @@ export const MatchScreen: React.FC<Props> = ({
                   <span
                     className={`hud-player-cash ${pulse === 'gain' ? 'cash-gain' : pulse === 'loss' ? 'cash-loss' : ''}`}
                   >
+                    <span className="hud-coin-mini" aria-hidden="true">🪙</span>
                     {shownCash} €
                   </span>
                 </div>
@@ -976,6 +1059,14 @@ export const MatchScreen: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Dice Dreams Comic Celebration Splash Banner */}
+      {celebrationBanner && (
+        <div key={celebrationBanner.id} className={`comic-celebration-banner tone-${celebrationBanner.tone}`}>
+          <div className="display-title comic-banner-title">{celebrationBanner.title}</div>
+          {celebrationBanner.sub && <div className="comic-banner-sub">{celebrationBanner.sub}</div>}
+        </div>
+      )}
+
       {/* Dice Settled Toast */}
       {diceToast && (
         <div className="dice-banner">
@@ -995,6 +1086,28 @@ export const MatchScreen: React.FC<Props> = ({
         <div className={`arrival-notice-banner tone-${arrivalNotice.tone}`}>
           <div className="arrival-notice-title">{arrivalNotice.title}</div>
           <div className="arrival-notice-detail">{arrivalNotice.detail}</div>
+        </div>
+      )}
+
+      {/* Dice Dreams Flying Gold Coins Arcing Up to the HUD Bank */}
+      {flyingCoins.length > 0 && (
+        <div className="flying-coins-layer" aria-hidden="true">
+          {flyingCoins.map((c) => (
+            <div
+              key={c.id}
+              className="flying-coin"
+              style={
+                {
+                  width: `calc(${c.size} * var(--u))`,
+                  height: `calc(${c.size} * var(--u))`,
+                  animationDelay: `${c.delayMs}ms`,
+                  '--spread-x': `calc(${c.spreadX} * var(--u))`,
+                } as React.CSSProperties
+              }
+            >
+              ★
+            </div>
+          ))}
         </div>
       )}
 
@@ -1152,15 +1265,19 @@ export const MatchScreen: React.FC<Props> = ({
           />
         )}
 
-      {/* Modular Action Card Bottom Sheets */}
+      {/* Modular Action Card Bottom Sheets & Minigames */}
       {!animating && (
         <ActionCardSheet
           state={state}
           canAct={canLocalAct}
           onBuy={() => activeActorId && onDispatch({ type: 'buy_property', actorId: activeActorId })}
           onStartAuction={() => activeActorId && onDispatch({ type: 'start_auction', actorId: activeActorId })}
-          onChooseTax={(modeChoice) =>
-            activeActorId && onDispatch({ type: 'choose_tax', actorId: activeActorId, mode: modeChoice })
+          onChooseTax={(modeChoice, tier) =>
+            activeActorId &&
+            onDispatch({ type: 'choose_tax', actorId: activeActorId, mode: modeChoice, tier })
+          }
+          onPickChest={(chestIndex) =>
+            activeActorId && onDispatch({ type: 'pick_chest', actorId: activeActorId, chestIndex })
           }
           onResolveMortgageTransfer={(tileIndex, unmortgageNow) =>
             activeActorId &&

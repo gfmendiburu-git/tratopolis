@@ -512,6 +512,54 @@ export const CardPackModal: React.FC<Props> = ({
               </div>
 
               <div className="action-card-body pack-revealed-body">
+                {/* Big instant-read Dice Dreams hero badge */}
+                <div className="pack-visual-hero">
+                  {card.action === 'cash' && typeof card.amount === 'number' ? (
+                    <div className={`pack-hero-badge ${card.amount >= 0 ? 'tone-gain' : 'tone-loss'}`}>
+                      <span className="pack-hero-icon">{card.amount >= 0 ? '🪙' : '💸'}</span>
+                      <span className="display-title pack-hero-num">
+                        {card.amount >= 0 ? `+${card.amount} €` : `${card.amount} €`}
+                      </span>
+                    </div>
+                  ) : card.action === 'repairs' ? (
+                    <div className="pack-hero-badge tone-loss">
+                      <span className="pack-hero-icon">🔧</span>
+                      <span className="display-title pack-hero-num" style={{ fontSize: 'calc(30 * var(--u))' }}>
+                        🏠 -{card.house ?? 25} € · 🏨 -{card.hotel ?? 100} €
+                      </span>
+                    </div>
+                  ) : card.action === 'collect_each' ? (
+                    <div className="pack-hero-badge tone-gain">
+                      <span className="pack-hero-icon">🎂</span>
+                      <span className="display-title pack-hero-num">+{card.amount ?? 10} € × jug.</span>
+                    </div>
+                  ) : card.action === 'jail' ? (
+                    <div className="pack-hero-badge tone-loss">
+                      <span className="pack-hero-icon">🔒</span>
+                      <span className="display-title pack-hero-num">¡A PRISIÓN!</span>
+                    </div>
+                  ) : card.action === 'jail_card' ? (
+                    <div className="pack-hero-badge tone-gold">
+                      <span className="pack-hero-icon">🎟️</span>
+                      <span className="display-title pack-hero-num">¡PASE GRATIS!</span>
+                    </div>
+                  ) : card.action === 'choice_chance' ? (
+                    <div className="pack-hero-badge tone-gold">
+                      <span className="pack-hero-icon">⚡</span>
+                      <span className="display-title pack-hero-num">¡ELIGE!</span>
+                    </div>
+                  ) : (
+                    <div className="pack-hero-badge tone-move">
+                      <span className="pack-hero-icon">
+                        {card.action === 'back' || card.action === 'back_to' ? '⏪' : '🚀'}
+                      </span>
+                      <span className="display-title pack-hero-num">
+                        {card.action === 'back' ? `-${card.steps ?? 3} CASILLAS` : '¡VIAJE!'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
                 <p className="pack-card-copy">{card.text}</p>
 
                 <div className={`pack-card-actions ${showActions ? 'visible' : ''}`}>

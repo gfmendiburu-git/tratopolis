@@ -2,7 +2,6 @@ import { getCityData } from '../data';
 import type { NormalizedCityData, PropertyGroupId, TileDefinition } from '../data/types';
 import {
   calculateMaxLiquidableCash,
-  calculateNetWorth,
   canBuildOnTile,
   canMortgageTile,
   canSellBuildingOnTile,
@@ -194,12 +193,30 @@ export function decideBotCommand(
 
     case 'tax_choice': {
       const tile = state.pendingTaxTile !== null ? city.tiles[state.pendingTaxTile] : null;
-      const fixed = tile?.amount ?? 200;
-      const percent = Math.floor(calculateNetWorth(state, botPlayerId, city) * 0.1);
+      const tiers: Array<'gold' | 'silver' | 'full'> = ['silver', 'gold', 'silver', 'full'];
+      const tier = tiers[Math.abs(state.rngState + state.turnNumber) % tiers.length];
+      if (!tile?.tax_choice) {
+        return {
+          type: 'choose_tax',
+          actorId: botPlayerId,
+          mode: 'minigame',
+          tier,
+        };
+      }
       return {
         type: 'choose_tax',
         actorId: botPlayerId,
-        mode: percent < fixed ? 'percent' : 'fixed',
+        mode: 'minigame',
+        tier,
+      };
+    }
+
+    case 'bonus_chest': {
+      const chestIndex = (Math.abs(state.turnNumber + state.seq) % 3) as 0 | 1 | 2;
+      return {
+        type: 'pick_chest',
+        actorId: botPlayerId,
+        chestIndex,
       };
     }
 

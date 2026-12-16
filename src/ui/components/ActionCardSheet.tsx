@@ -1,28 +1,16 @@
 import React from 'react';
 import { getCityData } from '../../data';
-import type { PropertyGroupId } from '../../data/types';
-import { calculateNetWorth, getGroupTiles, type GameState } from '../../engine';
+import { getGroupTiles, type GameState } from '../../engine';
 import { CardEmblem } from './Emblems';
-
-const GROUP_LABELS: Record<PropertyGroupId, string> = {
-  coral: 'Coral',
-  mint: 'Menta',
-  pink: 'Rosa',
-  orange: 'Naranja',
-  red: 'Rojo',
-  gold: 'Dorado',
-  green: 'Verde',
-  blue: 'Azul',
-  rail: 'Estaciones',
-  utility: 'Compañías',
-};
+import { BonusChestModal, TaxMinigameModal } from './MinigameModals';
 
 interface Props {
   state: GameState;
   canAct: boolean;
   onBuy: () => void;
   onStartAuction: () => void;
-  onChooseTax: (mode: 'fixed' | 'percent') => void;
+  onChooseTax: (mode: 'fixed' | 'percent' | 'minigame', tier?: 'gold' | 'silver' | 'full') => void;
+  onPickChest: (chestIndex: 0 | 1 | 2) => void;
   onResolveMortgageTransfer: (tileIndex: number, unmortgageNow: boolean) => void;
   onRematch?: () => void;
   onExitGameOver: () => void;
@@ -42,6 +30,7 @@ export const ActionCardSheet: React.FC<Props> = ({
   onBuy,
   onStartAuction,
   onChooseTax,
+  onPickChest,
   onResolveMortgageTransfer,
   onRematch,
   onExitGameOver,
@@ -49,92 +38,121 @@ export const ActionCardSheet: React.FC<Props> = ({
   const city = getCityData(state.cityId);
   const currentPlayer = state.players[state.currentPlayerIndex];
 
-  // 1. Unowned property purchase / auction decision
+  // 1. Unowned property purchase / auction decision — ultra-visual, minimal-text Dice Dreams layout
   if (state.phase === 'buy_decision' && state.pendingBuyTile !== null) {
     const tile = city.tiles[state.pendingBuyTile];
     const headerColor = tile.group ? city.group_colors[tile.group] : '#8B2DF5';
     const price = tile.price ?? 0;
     const canAfford = currentPlayer.cash >= price;
-    const titleFontSize = tile.name.length > 20 ? 'calc(30 * var(--u))' : 'calc(36 * var(--u))';
+    const titleFontSize = tile.name.length > 20 ? 'calc(28 * var(--u))' : 'calc(34 * var(--u))';
 
-    // Tactical group ownership breakdown for quick buy/auction decisions
-    let groupSummaryText = '';
-    let completesGroup = false;
-    if (tile.group) {
-      const groupTiles = getGroupTiles(city, tile.group);
-      const total = groupTiles.length;
-      let mine = 0;
-      const otherCounts = new Map<string, number>();
-      for (const gt of groupTiles) {
-        const ownerId = state.properties[gt.index]?.ownerId;
-        if (!ownerId) continue;
-        if (ownerId === currentPlayer.id) {
-          mine += 1;
-        } else {
-          otherCounts.set(ownerId, (otherCounts.get(ownerId) ?? 0) + 1);
-        }
-      }
-      const label = GROUP_LABELS[tile.group];
-      if (mine === total - 1 && otherCounts.size === 0) {
-        completesGroup = true;
-        groupSummaryText = `★ ¡Completa el grupo ${label} (${total}/${total})!`;
-      } else {
-        const parts: string[] = [`Tienes ${mine}/${total}`];
-        for (const [oid, count] of otherCounts.entries()) {
-          const otherName = state.players.find((p) => p.id === oid)?.name ?? 'Rival';
-          parts.push(`${otherName}: ${count}/${total}`);
-        }
-        groupSummaryText = `${label} · ${parts.join(' · ')}`;
-      }
+    // Visual group dots (● ● ○) instead of long text paragraphs
+    const groupTiles = tile.group ? getGroupTiles(city, tile.group) : [];
+    let mine = 0;
+    let others = 0;
+    for (const gt of groupTiles) {
+      const ownerId = state.properties[gt.index]?.ownerId;
+      if (!ownerId) continue;
+      if (ownerId === currentPlayer.id) mine += 1;
+      else others += 1;
     }
+    const completesGroup = groupTiles.length > 0 && mine === groupTiles.length - 1 && others === 0;
 
     return (
       <div className="card-sheet-backdrop">
-        <div className="action-card">
+        <div className="action-card visual-buy-card">
           <div className="action-card-header" style={{ background: headerColor }}>
-            <CardEmblem kind={tile.card_type ?? 'street'} size={44} />
+            <CardEmblem kind={tile.card_type ?? 'street'} size={46} />
             <div style={{ minWidth: 0, flex: 1 }}>
               <h3 className="action-card-title" style={{ fontSize: titleFontSize }}>
                 {tile.name}
               </h3>
-              <div style={{ fontWeight: 800, fontSize: 'calc(23 * var(--u))', opacity: 0.95 }}>
-                Precio: {price} €
-              </div>
             </div>
+            <div className="visual-price-badge">{price} €</div>
           </div>
 
           <div className="action-card-body">
-            {groupSummaryText && (
-              <div className={`buy-group-banner ${completesGroup ? 'completes-group' : ''}`}>
-                {groupSummaryText}
+            {/* Visual Group Progress Dots */}
+            {groupTiles.length > 0 && (
+              <div className={`visual-group-row ${completesGroup ? 'completes-group' : ''}`}>
+                <div className="visual-group-dots">
+                  {groupTiles.map((gt) => {
+                    const ownerId = state.properties[gt.index]?.ownerId;
+                    const isThis = gt.index === tile.index;
+                    const isMine = ownerId === currentPlayer.id;
+                    const isOther = Boolean(ownerId && !isMine);
+                    return (
+                      <span
+                        key={gt.index}
+                        className={`vg-dot ${isMine ? 'mine' : isThis ? 'target' : isOther ? 'other' : 'free'}`}
+                        style={{
+                          background: isMine ? headerColor : isOther ? '#8B7BA8' : '#FFFFFF',
+                          borderColor: headerColor,
+                        }}
+                      >
+                        {isMine ? '✓' : isThis ? '+' : isOther ? '•' : ''}
+                      </span>
+                    );
+                  })}
+                </div>
+                <span className="vg-label">
+                  {completesGroup
+                    ? '★ ¡COMPLETA GRUPO!'
+                    : `${mine}/${groupTiles.length} tuyas`}
+                </span>
               </div>
             )}
 
+            {/* Ultra-visual stat pills (scannable in 0.5 seconds!) */}
             {tile.group === 'rail' ? (
-              <div className="rent-table">
-                <span>1 estación</span><span>25 €</span>
-                <span>2 estaciones</span><span>50 €</span>
-                <span>3 estaciones</span><span>100 €</span>
-                <span>4 estaciones</span><span>200 €</span>
-                <span>Valor hipoteca</span><span>{tile.mortgage} €</span>
+              <div className="visual-stat-grid cols-4">
+                {[25, 50, 100, 200].map((rent, idx) => (
+                  <div key={rent} className="visual-stat-tile">
+                    <span className="vst-icon">{'🚂'.repeat(Math.min(2, idx + 1))}</span>
+                    <span className="vst-label">{idx + 1} est.</span>
+                    <span className="vst-val">{rent} €</span>
+                  </div>
+                ))}
               </div>
             ) : tile.group === 'utility' ? (
-              <div className="rent-table">
-                <span>1 compañía</span><span>4 × dados</span>
-                <span>Ambas compañías</span><span>10 × dados</span>
-                <span>Valor hipoteca</span><span>{tile.mortgage} €</span>
+              <div className="visual-stat-grid cols-2">
+                <div className="visual-stat-tile">
+                  <span className="vst-icon">🎲</span>
+                  <span className="vst-label">1 compañía</span>
+                  <span className="vst-val">4× dados</span>
+                </div>
+                <div className="visual-stat-tile highlight">
+                  <span className="vst-icon">⚡🎲</span>
+                  <span className="vst-label">Ambas</span>
+                  <span className="vst-val">10× dados</span>
+                </div>
               </div>
             ) : (
-              <div className="rent-table">
-                <span>Alquiler base</span><span>{tile.rents?.[0]} €</span>
-                <span>Grupo completo</span><span>{(tile.rents?.[0] ?? 0) * 2} €</span>
-                <span>1 / 2 / 3 casas</span>
-                <span>{tile.rents?.[1]} / {tile.rents?.[2]} / {tile.rents?.[3]} €</span>
-                <span>4 casas / Hotel</span>
-                <span>{tile.rents?.[4]} / {tile.rents?.[5]} €</span>
-                <span>Coste edificio / Hipoteca</span>
-                <span>{tile.build_cost} € / {tile.mortgage} €</span>
-              </div>
+              <>
+                <div className="visual-stat-grid cols-3">
+                  <div className="visual-stat-tile">
+                    <span className="vst-icon">🏷️</span>
+                    <span className="vst-label">Alquiler</span>
+                    <span className="vst-val">{tile.rents?.[0]} €</span>
+                  </div>
+                  <div className="visual-stat-tile">
+                    <span className="vst-icon">🏠</span>
+                    <span className="vst-label">Casas</span>
+                    <span className="vst-val">
+                      {tile.rents?.[1]}–{tile.rents?.[4]} €
+                    </span>
+                  </div>
+                  <div className="visual-stat-tile highlight">
+                    <span className="vst-icon">🏨</span>
+                    <span className="vst-label">Hotel</span>
+                    <span className="vst-val">{tile.rents?.[5]} €</span>
+                  </div>
+                </div>
+                <div className="visual-meta-strip">
+                  <span>🏗️ Casa: {tile.build_cost} €</span>
+                  <span>🏦 Hipoteca: {tile.mortgage} €</span>
+                </div>
+              </>
             )}
 
             <div className="choice-row choice-row-2">
@@ -145,7 +163,7 @@ export const ActionCardSheet: React.FC<Props> = ({
                 style={{ fontSize: 'calc(27 * var(--u))' }}
                 onClick={onBuy}
               >
-                Comprar ({price} €)
+                🪙 {price} €
               </button>
               <button
                 type="button"
@@ -154,7 +172,7 @@ export const ActionCardSheet: React.FC<Props> = ({
                 style={{ fontSize: 'calc(27 * var(--u))' }}
                 onClick={onStartAuction}
               >
-                Subastar
+                🔨 Subastar
               </button>
             </div>
           </div>
@@ -163,52 +181,27 @@ export const ActionCardSheet: React.FC<Props> = ({
     );
   }
 
-  // 2. Municipal Tax choice (200 € vs 10% net worth)
+  // 2. Interactive 3-second Tax Timing Minigame (for both Impuesto municipal & patrimonio)
   if (state.phase === 'tax_choice' && state.pendingTaxTile !== null) {
-    const tile = city.tiles[state.pendingTaxTile];
-    const fixedAmt = tile.amount ?? 200;
-    const netWorth = calculateNetWorth(state, currentPlayer.id, city);
-    const percentAmt = Math.floor(netWorth * 0.1);
-
     return (
-      <div className="card-sheet-backdrop">
-        <div className="action-card">
-          <div className="action-card-header" style={{ background: '#8B2DF5' }}>
-            <CardEmblem kind="municipal_tax" size={44} />
-            <h3 className="action-card-title" style={{ fontSize: 'calc(34 * var(--u))' }}>
-              {tile.name}
-            </h3>
-          </div>
-          <div className="action-card-body">
-            <p style={{ margin: 0, fontWeight: 700, fontSize: 'calc(24 * var(--u))', color: 'var(--plum)' }}>
-              {tile.description}
-            </p>
-            <div style={{ fontWeight: 800, fontSize: 'calc(22 * var(--u))', color: 'var(--plum-muted)' }}>
-              Tu patrimonio actual: {netWorth} €
-            </div>
-            <div className="choice-row choice-row-2">
-              <button
-                type="button"
-                disabled={!canAct}
-                className="toy-btn toy-btn-purple"
-                style={{ fontSize: 'calc(26 * var(--u))' }}
-                onClick={() => onChooseTax('fixed')}
-              >
-                Pagar {fixedAmt} €
-              </button>
-              <button
-                type="button"
-                disabled={!canAct}
-                className="toy-btn toy-btn-cyan"
-                style={{ fontSize: 'calc(26 * var(--u))' }}
-                onClick={() => onChooseTax('percent')}
-              >
-                10 % ({percentAmt} €)
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <TaxMinigameModal
+        key={`tax_${state.turnNumber}_${state.pendingTaxTile}_${state.seq}`}
+        state={state}
+        canAct={canAct}
+        onResolveTax={onChooseTax}
+      />
+    );
+  }
+
+  // 2b. 3-Chest Treasure Pick Minigame (on Salida or owned Station/Utility)
+  if (state.phase === 'bonus_chest' && state.pendingChest) {
+    return (
+      <BonusChestModal
+        key={`chest_${state.turnNumber}_${state.pendingChest.tileIndex}_${state.seq}`}
+        state={state}
+        canAct={canAct}
+        onPickChest={onPickChest}
+      />
     );
   }
 

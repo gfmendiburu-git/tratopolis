@@ -7,6 +7,7 @@ export type GamePhase =
   | 'buy_decision'
   | 'auction'
   | 'tax_choice'
+  | 'bonus_chest'
   | 'card_roulette'
   | 'card_reveal'
   | 'debt'
@@ -144,6 +145,7 @@ export interface GameEvent {
     | 'rent_paid'
     | 'tax_paid'
     | 'parking_pot_won'
+    | 'chest_won'
     | 'card_drawn'
     | 'card_resolved'
     | 'built'
@@ -171,6 +173,13 @@ export interface GameEvent {
   backward?: boolean;
   directToJail?: boolean;
   message: string;
+}
+
+export interface PendingChestState {
+  playerId: string;
+  tileIndex: number;
+  title: string;
+  prizes: [number, number, number];
 }
 
 export interface GameOverSummary {
@@ -208,6 +217,7 @@ export interface GameState {
   bankruptcyAuctionQueue: number[];
   pendingBuyTile: number | null;
   pendingTaxTile: number | null;
+  pendingChest: PendingChestState | null;
   pendingCard: PendingCardState | null;
   debt: DebtState | null;
   mortgageTransfers: PendingMortgageTransfer[];
@@ -233,7 +243,13 @@ export type GameCommand =
   | { type: 'start_auction'; actorId: string }
   | { type: 'auction_bid'; actorId: string; amount: number }
   | { type: 'auction_pass'; actorId: string }
-  | { type: 'choose_tax'; actorId: string; mode: 'fixed' | 'percent' }
+  | {
+      type: 'choose_tax';
+      actorId: string;
+      mode: 'fixed' | 'percent' | 'minigame';
+      tier?: 'gold' | 'silver' | 'full';
+    }
+  | { type: 'pick_chest'; actorId: string; chestIndex: 0 | 1 | 2 }
   | { type: 'card_roulette_done'; actorId: string }
   | { type: 'resolve_card'; actorId: string; choice?: 'pay_fine' | 'draw_luck' }
   | { type: 'build_property'; actorId: string; tileIndex: number }
