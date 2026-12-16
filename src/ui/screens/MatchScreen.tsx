@@ -108,6 +108,7 @@ export const MatchScreen: React.FC<Props> = ({
   const [diceToast, setDiceToast] = useState<{ d1: number; d2: number; sum: number; isDouble: boolean } | null>(null);
   const [arrivalNotice, setArrivalNotice] = useState<ArrivalNotice | null>(null);
   const [floatingCash, setFloatingCash] = useState<FloatingCashEntry[]>([]);
+  const [revealedPackKey, setRevealedPackKey] = useState<string | null>(null);
 
   const latestStateRef = useRef<GameState>(state);
   latestStateRef.current = state;
@@ -530,6 +531,16 @@ export const MatchScreen: React.FC<Props> = ({
       state.phase === 'trade_offer' ||
       state.phase === 'game_over');
 
+  const activeCardPackKey = state.pendingCard
+    ? `${state.pendingCard.deck}_${state.pendingCard.card.id}_${state.pendingCard.playerId}_${state.lastDice?.rollId ?? 0}`
+    : null;
+
+  const handleCardVisualRevealed = useCallback(() => {
+    if (activeCardPackKey) {
+      setRevealedPackKey(activeCardPackKey);
+    }
+  }, [activeCardPackKey]);
+
   // Automated Bot AI turn runner (offline mode)
   useEffect(() => {
     if (
@@ -543,20 +554,32 @@ export const MatchScreen: React.FC<Props> = ({
       return;
     }
 
+    // For Luck/Community cards, wait until the pack rip + flip animation has actually shown the card face-up!
+    if (state.phase === 'card_reveal' && activeCardPackKey && revealedPackKey !== activeCardPackKey) {
+      return;
+    }
+
     const cmd = decideBotCommand(state, expectedPrimaryId, city);
     if (!cmd) return;
 
-    // Give human observers natural pacing (extra time to read revealed cards!)
+    // Comfortable human-readable pacing for every bot card, choice, and turn action
     const delayMs =
       state.phase === 'card_reveal'
-        ? 2500
-        : state.phase === 'card_roulette'
-          ? 700
-          : state.phase === 'auction'
-            ? 520
-            : state.phase === 'order_roll'
-              ? 650
-              : 820;
+        ? 2800
+        : state.phase === 'buy_decision' ||
+            state.phase === 'tax_choice' ||
+            state.phase === 'mortgage_transfer' ||
+            state.phase === 'trade_offer'
+          ? 2300
+          : state.phase === 'debt'
+            ? 1500
+            : state.phase === 'turn_end'
+              ? 1350
+              : state.phase === 'auction'
+                ? 1150
+                : state.phase === 'card_roulette'
+                  ? 950
+                  : 1050;
 
     const timer = window.setTimeout(() => {
       if (animatingRef.current) return;
@@ -564,7 +587,19 @@ export const MatchScreen: React.FC<Props> = ({
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [mode, animating, menuOpen, mgmtOpen, isBotTurnNow, expectedPrimaryId, state, city, onDispatch]);
+  }, [
+    mode,
+    animating,
+    menuOpen,
+    mgmtOpen,
+    isBotTurnNow,
+    expectedPrimaryId,
+    activeCardPackKey,
+    revealedPackKey,
+    state,
+    city,
+    onDispatch,
+  ]);
 
   // Optional Auto-End Turn when no actions or modals are open
   useEffect(() => {
@@ -1098,9 +1133,10 @@ export const MatchScreen: React.FC<Props> = ({
       {/* Interactive Foil Booster Pack -> 3D Emerging & Flipping Card (Suerte & Comunidad) */}
       {!animating &&
         (state.phase === 'card_roulette' || state.phase === 'card_reveal') &&
-        state.pendingCard && (
+        state.pendingCard &&
+        activeCardPackKey && (
           <CardPackModal
-            key={`${state.pendingCard.deck}_${state.pendingCard.card.id}_${state.pendingCard.playerId}_${state.lastDice?.rollId ?? 0}`}
+            key={activeCardPackKey}
             pendingCard={state.pendingCard}
             phase={state.phase}
             canAct={canLocalAct}
@@ -1109,6 +1145,7 @@ export const MatchScreen: React.FC<Props> = ({
               currentPlayer.name
             }
             onPackOpened={handleRouletteFinished}
+            onVisualRevealed={handleCardVisualRevealed}
             onResolveCard={(choice) =>
               activeActorId && onDispatch({ type: 'resolve_card', actorId: activeActorId, choice })
             }

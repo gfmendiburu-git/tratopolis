@@ -589,9 +589,6 @@ export class BoardSceneController {
   private potCoins: THREE.Mesh[] = [];
 
   private characters = new Map<string, CharacterVisualEntry>();
-  private activeHaloGroup = new THREE.Group();
-  private activeHaloOuterMat: THREE.MeshBasicMaterial;
-  private activeHaloInnerMat: THREE.MeshBasicMaterial;
   private diceGroup = new THREE.Group();
   private die1Mesh: THREE.Group;
   private die2Mesh: THREE.Group;
@@ -636,30 +633,6 @@ export class BoardSceneController {
 
     this.buildBoardMeshes();
     this.buildInnerParkDecorations();
-
-    // Active turn luminous ground halo beneath active player
-    this.activeHaloOuterMat = new THREE.MeshBasicMaterial({
-      color: '#FFD34E',
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.activeHaloInnerMat = new THREE.MeshBasicMaterial({
-      color: '#FFFFFF',
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const haloOuter = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 32), this.activeHaloOuterMat);
-    haloOuter.rotation.x = -Math.PI / 2;
-    const haloInner = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), this.activeHaloInnerMat);
-    haloInner.rotation.x = -Math.PI / 2;
-    this.activeHaloGroup.add(haloInner, haloOuter);
-    this.activeHaloGroup.position.y = 0.105;
-    this.activeHaloGroup.visible = false;
-    this.scene.add(this.activeHaloGroup);
 
     // Dice setup in central plaza
     this.die1Mesh = createToyDieMesh('gold', 1.05);
@@ -1110,12 +1083,6 @@ export class BoardSceneController {
     const activePlayer = state.players[state.currentPlayerIndex];
     this.activePlayerId = activePlayer?.id ?? null;
     this.deferredMovePlayerId = skipMovedPlayerId ?? null;
-
-    if (activePlayer) {
-      const activeCharDef = resourceManager.getCharacterById(activePlayer.characterId);
-      this.activeHaloOuterMat.color.set(activeCharDef.accent_color);
-      this.activeHaloInnerMat.color.set(activeCharDef.accent_color);
-    }
 
     // 0. Sync parking pot visual coin pile
     const potCoinCount =
@@ -1705,22 +1672,6 @@ export class BoardSceneController {
     this.updateBystanders(dt, moveInfo ? moveInfo.position : null, moverId);
     for (const entry of this.characters.values()) {
       entry.instance.update(dt, this.elapsedSec);
-    }
-
-    // Update active player luminous ground halo
-    const activeChar = this.activePlayerId ? this.characters.get(this.activePlayerId) : null;
-    if (activeChar && activeChar.container.visible && !this.activeDice) {
-      this.activeHaloGroup.visible = true;
-      this.activeHaloGroup.position.set(
-        activeChar.container.position.x,
-        0.105,
-        activeChar.container.position.z,
-      );
-      const pulse = 1 + Math.sin(this.elapsedSec * 4.4) * 0.09;
-      this.activeHaloGroup.scale.setScalar(pulse);
-      this.activeHaloOuterMat.opacity = 0.56 + Math.sin(this.elapsedSec * 4.4) * 0.22;
-    } else {
-      this.activeHaloGroup.visible = false;
     }
 
     // Update bouncy toy-key tile dips

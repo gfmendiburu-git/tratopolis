@@ -16,6 +16,7 @@ interface Props {
   canAct: boolean;
   ownerName: string;
   onPackOpened: () => void;
+  onVisualRevealed?: () => void;
   onResolveCard: (choice?: 'pay_fine' | 'draw_luck') => void;
 }
 
@@ -202,6 +203,7 @@ export const CardPackModal: React.FC<Props> = ({
   canAct,
   ownerName,
   onPackOpened,
+  onVisualRevealed,
   onResolveCard,
 }) => {
   const { card, deck, rouletteCategory } = pendingCard;
@@ -246,13 +248,14 @@ export const CardPackModal: React.FC<Props> = ({
     const tReveal = window.setTimeout(() => {
       setVisualStage('revealed');
       triggerHaptic('success');
+      onVisualRevealed?.();
       if (notifyEngineRef.current && !openedSentRef.current) {
         openedSentRef.current = true;
         onPackOpened();
       }
     }, 580);
     timersRef.current.push(tChime, tReveal);
-  }, [clearTimers, isLuck, onPackOpened]);
+  }, [clearTimers, isLuck, onPackOpened, onVisualRevealed]);
 
   const startOpenSequence = useCallback(
     (direction: 1 | -1, notifyEngine: boolean, fromSwipe = false) => {

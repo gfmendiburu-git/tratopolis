@@ -1652,9 +1652,20 @@ input {
 }
 
 .pack-card-actions {
+  width: 100%;
+  display: flex;
+  justify-content: center;
   opacity: 0;
   transform: translateY(calc(14 * var(--u)));
   transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.pack-card-actions > .choice-row {
+  width: 100%;
+}
+
+.pack-card-actions > .toy-btn {
+  min-width: calc(300 * var(--u));
 }
 
 .pack-card-actions.visible {
