@@ -198,6 +198,30 @@ export class GameSessionManager {
     });
   }
 
+  rematchOffline(): void {
+    const prev = this.snapshot.gameState;
+    if (this.snapshot.mode !== 'offline' || !prev) return;
+    const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
+    const nextState = createInitialGameState(
+      prev.players.map((p, idx) => ({
+        id: p.id,
+        name: p.name,
+        characterId: p.characterId,
+        isHost: idx === 0,
+        ...(p.isBot ? { isBot: true } : {}),
+      })),
+      prev.settings,
+      seed,
+    );
+    saveOfflineMatch(nextState);
+    this.processedCmdIds.clear();
+    this.emit({
+      gameState: nextState,
+      lastEvents: nextState.events,
+      errorMessage: null,
+    });
+  }
+
   setOfflineSelectorPlayer(playerId: string): void {
     if (this.snapshot.mode !== 'offline' || !this.snapshot.lobby) return;
     if (this.snapshot.lobby.players.some((p) => p.id === playerId)) {

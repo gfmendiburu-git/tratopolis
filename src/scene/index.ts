@@ -6,3 +6,4 @@ export * from './colorGrading';
 export * from './atmosphere';
 export * from './BoardSceneController';
 export * from './CharacterPreviewController';
+export * from './HomeDioramaController';

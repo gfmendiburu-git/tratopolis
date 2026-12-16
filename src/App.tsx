@@ -60,6 +60,7 @@ export const App: React.FC = () => {
         onDispatch={(cmd) => {
           session.sendGameCommand(cmd);
         }}
+        onRematch={snap.mode === 'offline' ? () => session.rematchOffline() : undefined}
         onLeave={handleLeaveToHome}
       />
     );

@@ -114,14 +114,102 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
   const stars = new THREE.Points(starGeo, starMat);
   group.add(stars);
 
-  // Toy moon sphere
+  // Toy sun disc + halo (visible in day & sunset)
+  const sunGroup = new THREE.Group();
+  const sunCoreMat = new THREE.MeshBasicMaterial({ color: '#FFF7C8' });
+  const sunCore = new THREE.Mesh(new THREE.SphereGeometry(4.2, 20, 16), sunCoreMat);
+  const sunHaloMat = new THREE.MeshBasicMaterial({
+    color: '#FFE084',
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  const sunHalo = new THREE.Mesh(new THREE.SphereGeometry(7.2, 20, 16), sunHaloMat);
+  sunGroup.add(sunCore, sunHalo);
+  sunGroup.position.set(42, 42, 44);
+  group.add(sunGroup);
+
+  // Toy moon sphere + soft luminous halo
   const moon = new THREE.Mesh(
     new THREE.SphereGeometry(3.4, 20, 16),
     new THREE.MeshBasicMaterial({ color: '#FFF3C4' }),
   );
+  const moonHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(5.6, 20, 16),
+    new THREE.MeshBasicMaterial({
+      color: '#D5E5FF',
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    }),
+  );
+  moon.add(moonHalo);
   moon.position.set(-28, 36, -48);
   moon.visible = false;
   group.add(moon);
+
+  // Distant pastel toy horizon hills & floating miniature islands (gives depth to oblique camera!)
+  const horizonGroup = new THREE.Group();
+  const hillPrimaryMat = new THREE.MeshStandardMaterial({
+    color: '#7FE6BE',
+    roughness: 0.82,
+    metalness: 0,
+  });
+  const hillSecondaryMat = new THREE.MeshStandardMaterial({
+    color: '#A9DDFD',
+    roughness: 0.85,
+    metalness: 0,
+  });
+  const hillBaseMat = new THREE.MeshStandardMaterial({
+    color: '#B695F5',
+    roughness: 0.78,
+    metalness: 0,
+  });
+  const horizonTreeMat = new THREE.MeshStandardMaterial({
+    color: '#46C987',
+    roughness: 0.75,
+    metalness: 0,
+  });
+
+  for (let i = 0; i < 14; i++) {
+    const angle = (i / 14) * Math.PI * 2 + 0.18;
+    const radius = 44 + (i % 3) * 9;
+    const scale = 0.85 + (i % 4) * 0.28;
+    const island = new THREE.Group();
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(5.6 * scale, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      i % 2 === 0 ? hillPrimaryMat : hillSecondaryMat,
+    );
+    dome.scale.set(1.35, 0.58, 1.1);
+    island.add(dome);
+
+    const underside = new THREE.Mesh(
+      new THREE.ConeGeometry(6.8 * scale, 5.2 * scale, 12),
+      hillBaseMat,
+    );
+    underside.rotation.x = Math.PI;
+    underside.position.y = -2.5 * scale;
+    island.add(underside);
+
+    // 2 tiny decorative toy trees perched on alternating distant islands
+    if (i % 2 === 0) {
+      for (let t = 0; t < 2; t++) {
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.15 * scale, 10, 8), horizonTreeMat);
+        crown.position.set((t === 0 ? -1.8 : 1.9) * scale, 3.3 * scale, (t === 0 ? 0.8 : -0.6) * scale);
+        island.add(crown);
+      }
+    }
+
+    island.position.set(
+      Math.cos(angle) * radius,
+      -5.8 - (i % 3) * 1.4,
+      Math.sin(angle) * radius,
+    );
+    island.userData = { baseY: island.position.y, phase: i * 0.7 };
+    horizonGroup.add(island);
+  }
+  group.add(horizonGroup);
 
   // Lights (bright, cheerful, balanced fill across all three atmospheres)
   const ambientLight = new THREE.AmbientLight('#FFF9F0', 0.55);
@@ -148,22 +236,76 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
   fillLight.position.set(-14, 14, -14);
   scene.add(fillLight);
 
-  // 4 warm corner lamppost lights (boosted at sunset & night)
+  // 4 physical miniature toy lampposts with glowing orbs & soft halos on inner park corners
   const lampLights: THREE.PointLight[] = [];
+  const lampOrbMats: THREE.MeshStandardMaterial[] = [];
+  const lampHaloMats: THREE.MeshBasicMaterial[] = [];
   const lampCoords: Array<[number, number]> = [
-    [-4.2, -4.2],
-    [4.2, -4.2],
-    [4.2, 4.2],
-    [-4.2, 4.2],
+    [-4.35, -4.35],
+    [4.35, -4.35],
+    [4.35, 4.35],
+    [-4.35, 4.35],
   ];
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#3E2E68', roughness: 0.45, metalness: 0.15 });
+  const capMat = new THREE.MeshStandardMaterial({ color: '#FFD34E', roughness: 0.38, metalness: 0.15 });
+  const poleGeo = new THREE.CylinderGeometry(0.055, 0.085, 1.55, 10);
+  const baseGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.12, 10);
+  const orbGeo = new THREE.SphereGeometry(0.16, 12, 10);
+  const haloGeo = new THREE.SphereGeometry(0.46, 12, 10);
+  const capGeo = new THREE.ConeGeometry(0.22, 0.16, 10);
+
   for (const [lx, lz] of lampCoords) {
+    const lamp = new THREE.Group();
+    lamp.position.set(lx, 0.02, lz);
+
+    const base = new THREE.Mesh(baseGeo, poleMat);
+    base.position.y = 0.06;
+    base.castShadow = true;
+    lamp.add(base);
+
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.y = 0.84;
+    pole.castShadow = true;
+    lamp.add(pole);
+
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: '#FFF7DF',
+      emissive: '#FFC954',
+      emissiveIntensity: 0.2,
+      roughness: 0.25,
+    });
+    const orb = new THREE.Mesh(orbGeo, orbMat);
+    orb.position.y = 1.66;
+    lamp.add(orb);
+    lampOrbMats.push(orbMat);
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: '#FFD76B',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.y = 1.66;
+    lamp.add(halo);
+    lampHaloMats.push(haloMat);
+
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.y = 1.84;
+    lamp.add(cap);
+
+    scene.add(lamp);
+
     const pt = new THREE.PointLight('#FFD372', 0, 16, 1.4);
     pt.position.set(lx, 2.2, lz);
     scene.add(pt);
     lampLights.push(pt);
   }
 
+  let currentAtmosphere: AtmosphereId = 'day';
+
   const applyAtmosphere = (id: AtmosphereId) => {
+    currentAtmosphere = id;
     if (id === 'day') {
       skyUniforms.uTopColor.value.set('#38AFFF');
       skyUniforms.uMidColor.value.set('#96EBFF');
@@ -182,9 +324,20 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       cloudMat.color.set('#FFFFFF');
       cloudMat.emissive.set('#FFF4DC');
       cloudMat.emissiveIntensity = 0.16;
+      hillPrimaryMat.color.set('#7EE8BF');
+      hillSecondaryMat.color.set('#A5E4FF');
+      hillBaseMat.color.set('#B491F5');
+      horizonTreeMat.color.set('#3ECF82');
+      sunGroup.visible = true;
+      sunGroup.position.set(42, 46, 44);
+      sunCoreMat.color.set('#FFF9CF');
+      sunHaloMat.color.set('#FFE38A');
+      sunHaloMat.opacity = 0.24;
       starMat.opacity = 0;
       moon.visible = false;
       lampLights.forEach((l) => (l.intensity = 0));
+      lampOrbMats.forEach((m) => (m.emissiveIntensity = 0.18));
+      lampHaloMats.forEach((m) => (m.opacity = 0));
     } else if (id === 'sunset') {
       skyUniforms.uTopColor.value.set('#6A47BA');
       skyUniforms.uMidColor.value.set('#FF87A5');
@@ -203,9 +356,20 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       cloudMat.color.set('#FFDCC9');
       cloudMat.emissive.set('#FF8B9C');
       cloudMat.emissiveIntensity = 0.22;
+      hillPrimaryMat.color.set('#D98BB8');
+      hillSecondaryMat.color.set('#F5A990');
+      hillBaseMat.color.set('#7A4DA8');
+      horizonTreeMat.color.set('#9A5FB8');
+      sunGroup.visible = true;
+      sunGroup.position.set(-54, 18, 36);
+      sunCoreMat.color.set('#FFE494');
+      sunHaloMat.color.set('#FF8B6B');
+      sunHaloMat.opacity = 0.34;
       starMat.opacity = 0.35;
       moon.visible = false;
-      lampLights.forEach((l) => (l.intensity = 3.2));
+      lampLights.forEach((l) => (l.intensity = 3.6));
+      lampOrbMats.forEach((m) => (m.emissiveIntensity = 0.85));
+      lampHaloMats.forEach((m) => (m.opacity = 0.22));
     } else {
       // Night: deep blue/violet starry sky & moon, while characters & tiles stay bright and crisp
       skyUniforms.uTopColor.value.set('#18133A');
@@ -225,9 +389,16 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       cloudMat.color.set('#6D5CB0');
       cloudMat.emissive.set('#34246E');
       cloudMat.emissiveIntensity = 0.22;
+      hillPrimaryMat.color.set('#3E2E7A');
+      hillSecondaryMat.color.set('#4E3A94');
+      hillBaseMat.color.set('#22174D');
+      horizonTreeMat.color.set('#33588A');
+      sunGroup.visible = false;
       starMat.opacity = 0.92;
       moon.visible = true;
-      lampLights.forEach((l) => (l.intensity = 7.5));
+      lampLights.forEach((l) => (l.intensity = 8.2));
+      lampOrbMats.forEach((m) => (m.emissiveIntensity = 1.35));
+      lampHaloMats.forEach((m) => (m.opacity = 0.34));
     }
   };
 
@@ -248,6 +419,9 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
       skyMesh.position.set(cameraPos.x, 0, cameraPos.z);
       stars.position.set(cameraPos.x * 0.2, 0, cameraPos.z * 0.2);
       stars.rotation.y = elapsedSec * 0.004;
+      if (currentAtmosphere === 'night') {
+        starMat.opacity = 0.8 + Math.sin(elapsedSec * 2.1) * 0.14;
+      }
       for (const cloud of clouds) {
         const d = cloud.userData as { angle: number; radius: number; height: number; speed: number };
         const a = d.angle + elapsedSec * d.speed;
@@ -257,6 +431,10 @@ export function createAtmosphereRig(scene: THREE.Scene): AtmosphereRig {
           Math.sin(a) * d.radius,
         );
         cloud.lookAt(0, cloud.position.y, 0);
+      }
+      for (const child of horizonGroup.children) {
+        const d = child.userData as { baseY: number; phase: number };
+        child.position.y = d.baseY + Math.sin(elapsedSec * 0.42 + d.phase) * 0.28;
       }
     },
   };

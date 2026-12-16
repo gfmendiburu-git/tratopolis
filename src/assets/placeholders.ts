@@ -253,37 +253,76 @@ export function updateProceduralCharacterRig(
 
 /**
  * Toy placeholder building: House (max 0.38 x 0.38 x 0.40) or Hotel (distinct taller grand building).
+ * Window meshes carry userData.isWarmWindow = true so evening/night atmospheres light them up warmly!
  */
 export function createPlaceholderHouse(accentColor = '#2AD8A8'): THREE.Group {
   const g = new THREE.Group();
   const wall = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.21, 0.30),
-    toyMaterial('#FFF4DC', { roughness: 0.56 }),
+    new THREE.BoxGeometry(0.31, 0.20, 0.29),
+    toyMaterial('#FFF6E3', { roughness: 0.52 }),
   );
-  wall.position.y = 0.105;
+  wall.position.y = 0.10;
   g.add(wall);
 
+  // Subtle cream plinth step
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.032, 0.32),
+    toyMaterial('#E6DAFA', { roughness: 0.6 }),
+  );
+  plinth.position.y = 0.016;
+  g.add(plinth);
+
+  // Chunky pitched roof with overhang
   const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(0.255, 0.18, 4),
-    toyMaterial(accentColor, { roughness: 0.5 }),
+    new THREE.ConeGeometry(0.268, 0.185, 4),
+    toyMaterial(accentColor, { roughness: 0.46 }),
   );
   roof.rotation.y = Math.PI / 4;
-  roof.position.y = 0.295;
+  roof.position.y = 0.292;
   g.add(roof);
 
+  // Purple arched door + golden knob
   const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.11, 0.02),
-    toyMaterial('#8B2DF5', { roughness: 0.55 }),
+    new THREE.BoxGeometry(0.074, 0.105, 0.022),
+    toyMaterial('#8B2DF5', { roughness: 0.5 }),
   );
-  door.position.set(0, 0.055, 0.152);
+  door.position.set(0, 0.062, 0.146);
   g.add(door);
 
+  // Warm glowing windows on front and both sides
+  const windowMat = toyMaterial('#FFF7D6', {
+    roughness: 0.28,
+    emissive: '#FFCC55',
+    emissiveIntensity: 0.22,
+  });
+  const frontWinGeo = new THREE.BoxGeometry(0.056, 0.056, 0.018);
+  for (const x of [-0.092, 0.092]) {
+    const win = new THREE.Mesh(frontWinGeo, windowMat);
+    win.position.set(x, 0.125, 0.146);
+    win.userData.isWarmWindow = true;
+    g.add(win);
+  }
+  const sideWinGeo = new THREE.BoxGeometry(0.018, 0.062, 0.084);
+  for (const side of [-1, 1]) {
+    const swin = new THREE.Mesh(sideWinGeo, windowMat);
+    swin.position.set(side * 0.155, 0.118, 0);
+    swin.userData.isWarmWindow = true;
+    g.add(swin);
+  }
+
   const chimney = new THREE.Mesh(
-    new THREE.BoxGeometry(0.055, 0.11, 0.055),
-    toyMaterial('#FF4B78', { roughness: 0.55 }),
+    new THREE.BoxGeometry(0.054, 0.115, 0.054),
+    toyMaterial('#FF4B78', { roughness: 0.5 }),
   );
-  chimney.position.set(0.08, 0.31, -0.04);
+  chimney.position.set(0.082, 0.305, -0.045);
   g.add(chimney);
+
+  const chimneyCap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.068, 0.02, 0.068),
+    toyMaterial('#FFF4DC', { roughness: 0.5 }),
+  );
+  chimneyCap.position.set(0.082, 0.365, -0.045);
+  g.add(chimneyCap);
 
   enableShadows(g);
   return g;
@@ -291,40 +330,74 @@ export function createPlaceholderHouse(accentColor = '#2AD8A8'): THREE.Group {
 
 export function createPlaceholderHotel(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.64, 0.48, 0.36),
-    toyMaterial('#FF4B78', { roughness: 0.48 }),
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.045, 0.40),
+    toyMaterial('#FFF4DC', { roughness: 0.55 }),
   );
-  body.position.y = 0.24;
+  plinth.position.y = 0.022;
+  g.add(plinth);
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.64, 0.46, 0.36),
+    toyMaterial('#FF4B78', { roughness: 0.44 }),
+  );
+  body.position.y = 0.26;
   g.add(body);
 
   const trim = new THREE.Mesh(
-    new THREE.BoxGeometry(0.68, 0.06, 0.40),
-    toyMaterial('#FFD34E', { roughness: 0.44 }),
+    new THREE.BoxGeometry(0.70, 0.064, 0.42),
+    toyMaterial('#FFD34E', { roughness: 0.38 }),
   );
-  trim.position.y = 0.49;
+  trim.position.y = 0.51;
   g.add(trim);
 
   const crown = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.12, 0.24),
-    toyMaterial('#8B2DF5', { roughness: 0.46 }),
+    new THREE.BoxGeometry(0.36, 0.12, 0.24),
+    toyMaterial('#8B2DF5', { roughness: 0.44 }),
   );
-  crown.position.y = 0.58;
+  crown.position.y = 0.60;
   g.add(crown);
 
-  const awning = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.05, 0.10),
-    toyMaterial('#24CAFA', { roughness: 0.46 }),
+  // Golden rooftop finial orb
+  const finial = new THREE.Mesh(
+    new THREE.SphereGeometry(0.062, 12, 10),
+    toyMaterial('#FFD34E', { roughness: 0.28, metalness: 0.18, emissive: '#FFBC32', emissiveIntensity: 0.25 }),
   );
-  awning.position.set(0, 0.14, 0.20);
+  finial.position.y = 0.70;
+  finial.userData.isWarmWindow = true;
+  g.add(finial);
+
+  const awning = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.055, 0.12),
+    toyMaterial('#24CAFA', { roughness: 0.42 }),
+  );
+  awning.position.set(0, 0.16, 0.21);
   g.add(awning);
 
-  const windowMat = toyMaterial('#FFF4DC', { roughness: 0.35, emissive: '#FFD34E', emissiveIntensity: 0.18 });
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.12, 0.024),
+    toyMaterial('#FFD34E', { roughness: 0.35, emissive: '#FFBC32', emissiveIntensity: 0.22 }),
+  );
+  door.position.set(0, 0.095, 0.182);
+  door.userData.isWarmWindow = true;
+  g.add(door);
+
+  const windowMat = toyMaterial('#FFF7D6', {
+    roughness: 0.28,
+    emissive: '#FFCC55',
+    emissiveIntensity: 0.28,
+  });
   for (const x of [-0.20, 0, 0.20]) {
-    for (const y of [0.24, 0.38]) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.02), windowMat);
+    for (const y of [0.26, 0.40]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.082, 0.02), windowMat);
       win.position.set(x, y, 0.182);
+      win.userData.isWarmWindow = true;
       g.add(win);
+
+      const backWin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.082, 0.02), windowMat);
+      backWin.position.set(x, y, -0.182);
+      backWin.userData.isWarmWindow = true;
+      g.add(backWin);
     }
   }
 

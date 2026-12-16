@@ -134,6 +134,14 @@ describe('Bot AI, Offline Multi-Player Lobby, Resume & Preferences', () => {
     expect(resumedSession.getSnapshot().mode).toBe('offline');
     expect(resumedSession.getSnapshot().gameState?.seed).toBe(savedGameState.seed);
     expect(resumedSession.getSnapshot().gameState?.players).toHaveLength(3);
+
+    // One-tap rematch starts a fresh match with the exact same players, bots, and settings
+    resumedSession.rematchOffline();
+    const rematchState = resumedSession.getSnapshot().gameState!;
+    expect(rematchState.phase).toBe('order_roll');
+    expect(rematchState.turnNumber).toBe(1);
+    expect(rematchState.players.map((p) => p.name)).toEqual(['Gaizka', 'Bot Tudela', 'Bot Ebro']);
+    expect(rematchState.players.map((p) => Boolean(p.isBot))).toEqual([false, true, true]);
   });
 
   it('toggles global SFX mute and haptics preference cleanly', () => {

@@ -24,8 +24,17 @@ interface Props {
   onStartAuction: () => void;
   onChooseTax: (mode: 'fixed' | 'percent') => void;
   onResolveMortgageTransfer: (tileIndex: number, unmortgageNow: boolean) => void;
+  onRematch?: () => void;
   onExitGameOver: () => void;
 }
+
+const CONFETTI_PIECES = Array.from({ length: 22 }, (_, i) => ({
+  id: i,
+  left: `${(i * 4.6 + (i % 3) * 1.8) % 98}%`,
+  delay: `${(i % 7) * 0.24}s`,
+  duration: `${2.2 + (i % 5) * 0.35}s`,
+  color: ['#FFD34E', '#FF4B78', '#24CAFA', '#8B2DF5', '#2AD8A8'][i % 5],
+}));
 
 export const ActionCardSheet: React.FC<Props> = ({
   state,
@@ -34,6 +43,7 @@ export const ActionCardSheet: React.FC<Props> = ({
   onStartAuction,
   onChooseTax,
   onResolveMortgageTransfer,
+  onRematch,
   onExitGameOver,
 }) => {
   const city = getCityData(state.cityId);
@@ -250,49 +260,80 @@ export const ActionCardSheet: React.FC<Props> = ({
     );
   }
 
-  // 5. Game Over summary
+  // 5. Celebratory Victory Podium & Rematch
   if (state.phase === 'game_over' && state.gameOver) {
     const { isTie, winnerIds, standings, reason } = state.gameOver;
     const winners = winnerIds
       .map((id) => state.players.find((p) => p.id === id)?.name ?? id)
       .join(' y ');
+    const medals = ['🥇', '🥈', '🥉', '4º'];
 
     return (
-      <div className="card-sheet-backdrop" style={{ justifyContent: 'center' }}>
-        <div className="action-card">
-          <div className="action-card-header" style={{ background: 'linear-gradient(90deg, #8B2DF5, #FF4B78)' }}>
-            <CardEmblem kind="luck" size={48} />
+      <div className="card-sheet-backdrop victory-backdrop" style={{ justifyContent: 'center' }}>
+        <div className="victory-confetti-layer" aria-hidden="true">
+          {CONFETTI_PIECES.map((c) => (
+            <span
+              key={c.id}
+              className="victory-confetti-piece"
+              style={{
+                left: c.left,
+                background: c.color,
+                animationDelay: c.delay,
+                animationDuration: c.duration,
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="action-card victory-card">
+          <div className="action-card-header victory-header">
+            <div className="victory-crown-badge" aria-hidden="true">
+              👑
+            </div>
             <div>
-              <h3 className="action-card-title" style={{ fontSize: 'calc(36 * var(--u))' }}>
-                {isTie ? '¡EMPATE FINAL!' : '¡PARTIDA TERMINADA!'}
+              <h3 className="action-card-title" style={{ fontSize: 'calc(38 * var(--u))' }}>
+                {isTie ? '¡EMPATE FINAL!' : '¡VICTORIA!'}
               </h3>
-              <div style={{ fontWeight: 800, fontSize: 'calc(22 * var(--u))' }}>
+              <div style={{ fontWeight: 800, fontSize: 'calc(21 * var(--u))', opacity: 0.94 }}>
                 {reason === 'time_limit' ? 'Fin por límite de tiempo' : 'Último jugador en pie'}
               </div>
             </div>
           </div>
           <div className="action-card-body">
-            <div
-              className="display-title"
-              style={{ fontSize: 'calc(36 * var(--u))', textAlign: 'center', color: 'var(--purple)' }}
-            >
-              {isTie ? `Ganadores: ${winners}` : `Ganador: ${winners}`}
+            <div className="victory-winner-banner">
+              {isTie ? `Ganadores: ${winners}` : `¡${winners} domina ${city.name}!`}
             </div>
 
-            <div className="rent-table">
+            <div className="victory-standings">
               {standings.map((s, idx) => (
-                <React.Fragment key={s.playerId}>
-                  <span>
-                    #{idx + 1} {s.name} {s.bankrupt ? '(Quiebra)' : ''}
+                <div
+                  key={s.playerId}
+                  className={`victory-standing-row ${idx === 0 ? 'is-champion' : ''}`}
+                >
+                  <span className="victory-medal">{medals[idx] ?? `#${idx + 1}`}</span>
+                  <span className="victory-player-name">
+                    {s.name} {s.bankrupt ? '(Quiebra)' : ''}
                   </span>
-                  <span>{s.netWorth} €</span>
-                </React.Fragment>
+                  <span className="victory-networth">{s.netWorth} €</span>
+                </div>
               ))}
             </div>
 
-            <button type="button" className="toy-btn toy-btn-purple" onClick={onExitGameOver}>
-              Volver al inicio
-            </button>
+            <div className={onRematch ? 'choice-row choice-row-2' : ''}>
+              {onRematch && (
+                <button type="button" className="toy-btn toy-btn-gold" onClick={onRematch}>
+                  ¡Revancha!
+                </button>
+              )}
+              <button
+                type="button"
+                className="toy-btn toy-btn-purple"
+                style={onRematch ? undefined : { width: '100%' }}
+                onClick={onExitGameOver}
+              >
+                Inicio
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -58,6 +58,7 @@ interface Props {
   connectionStatus: 'idle' | 'connecting' | 'connected' | 'disconnected';
   errorMessage: string | null;
   onDispatch: (cmd: GameCommand) => void;
+  onRematch?: () => void;
   onLeave: () => void;
 }
 
@@ -84,6 +85,7 @@ export const MatchScreen: React.FC<Props> = ({
   connectionStatus,
   errorMessage,
   onDispatch,
+  onRematch,
   onLeave,
 }) => {
   const city = useMemo(() => getCityData(state.cityId), [state.cityId]);
@@ -293,6 +295,8 @@ export const MatchScreen: React.FC<Props> = ({
         setPresentedState((prev) => applyCashEntriesToSnapshot(prev, plan.passStartCash));
         emitFloatingCash(plan.passStartCash);
         playPassedStartSfx();
+        const moverId = plan.moves[0]?.playerId ?? state.players[state.currentPlayerIndex]?.id;
+        if (moverId) ctrl.triggerCoinBurst(moverId, 10);
       };
 
       const finishSequence = () => {
@@ -309,21 +313,28 @@ export const MatchScreen: React.FC<Props> = ({
           emitFloatingCash(plan.arrivalCash);
         }
 
-        // Synced arrival SFX (never fires before character lands!)
+        // Synced arrival SFX & 3D coin bursts (never fires before character lands!)
         if (latest.phase === 'game_over') {
           playVictoryFanfareSfx();
         } else if (plan.arrivalNotice?.tone === 'jail') {
           playJailSfx();
         } else if (plan.arrivalNotice?.tone === 'gain') {
           playPassedStartSfx();
+          const activeId = latest.players[latest.currentPlayerIndex]?.id;
+          if (activeId) ctrl.triggerCoinBurst(activeId, 12);
         } else if (plan.arrivalNotice?.tone === 'loss') {
           playCashLossSfx();
         } else if (latest.phase === 'buy_decision' || latest.phase === 'tax_choice') {
           playCardSlideSfx();
         } else if (plan.arrivalCash.length > 0) {
           const hasPositive = plan.arrivalCash.some((c) => c.amount > 0);
-          if (hasPositive) playCashGainSfx();
-          else playCashLossSfx();
+          if (hasPositive) {
+            playCashGainSfx();
+            const activeId = latest.players[latest.currentPlayerIndex]?.id;
+            if (activeId) ctrl.triggerCoinBurst(activeId, 8);
+          } else {
+            playCashLossSfx();
+          }
         }
 
         if (plan.arrivalNotice) {
@@ -403,17 +414,25 @@ export const MatchScreen: React.FC<Props> = ({
       emitFloatingCash(plan.arrivalCash);
     }
 
-    // Event-driven SFX & subtle haptics for immediate non-travel actions
+    // Event-driven SFX, 3D celebration bursts & subtle haptics for immediate non-travel actions
     if (freshEvents.length > 0) {
       if (freshEvents.some((e) => e.type === 'game_over')) {
         playVictoryFanfareSfx();
         triggerHaptic('victory');
       } else if (freshEvents.some((e) => e.type === 'auction_won')) {
+        const aucEv = freshEvents.find((e) => e.type === 'auction_won');
         playAuctionWonSfx();
         triggerHaptic('success');
+        if (aucEv?.tileIndex !== undefined) {
+          ctrl.triggerTileCelebration(aucEv.tileIndex, '#FFD34E', true);
+        }
       } else if (freshEvents.some((e) => e.type === 'property_bought' || e.type === 'trade_accepted')) {
+        const buyEv = freshEvents.find((e) => e.type === 'property_bought');
         playBuyPropertySfx();
         triggerHaptic('success');
+        if (buyEv?.tileIndex !== undefined) {
+          ctrl.triggerTileCelebration(buyEv.tileIndex, '#2AD8A8', false);
+        }
       } else if (freshEvents.some((e) => e.type === 'built')) {
         const builtEv = freshEvents.find((e) => e.type === 'built');
         const level =
@@ -430,8 +449,13 @@ export const MatchScreen: React.FC<Props> = ({
         playTurnPassSfx();
       } else if (plan.arrivalCash.length > 0) {
         const net = plan.arrivalCash.reduce((acc, c) => acc + c.amount, 0);
-        if (net > 0) playCashGainSfx();
-        else if (net < 0) playCashLossSfx();
+        if (net > 0) {
+          playCashGainSfx();
+          const activeId = state.players[state.currentPlayerIndex]?.id;
+          if (activeId) ctrl.triggerCoinBurst(activeId, 8);
+        } else if (net < 0) {
+          playCashLossSfx();
+        }
       }
     }
   }, [state, lastEvents, emitFloatingCash, scheduleTimer]);
@@ -842,37 +866,65 @@ export const MatchScreen: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Separated readable balances with smooth arrival transitions */}
+        {/* Separated readable balances with smooth arrival transitions + compact property dots */}
         <div className="hud-balances-grid">
           {presentedState.players.map((p, idx) => {
             const pChar = resourceManager.getCharacterById(p.characterId);
             const isTurn = idx === presentedState.currentPlayerIndex && presentedState.phase !== 'order_roll';
             const pulse = cashPulse[p.id];
             const shownCash = displayedCash[p.id] ?? p.cash;
+            const ownedList = getPlayerProperties(presentedState, p.id);
             return (
               <div
                 key={p.id}
                 className={`hud-balance-chip ${isTurn ? 'active-turn' : ''} ${p.bankrupt ? 'bankrupt' : ''}`}
+                style={isTurn ? { borderColor: pChar.accent_color } : undefined}
               >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 'calc(7 * var(--u))', minWidth: 0 }}>
-                  <span
-                    style={{
-                      width: 'calc(16 * var(--u))',
-                      height: 'calc(16 * var(--u))',
-                      borderRadius: '50%',
-                      background: pChar.accent_color,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span className="hud-player-name">
-                    {p.isBot ? `🤖 ${p.name}` : p.name}
+                <div className="hud-chip-top">
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 'calc(6 * var(--u))', minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 'calc(15 * var(--u))',
+                        height: 'calc(15 * var(--u))',
+                        borderRadius: '50%',
+                        background: pChar.accent_color,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span className="hud-player-name">
+                      {p.isBot ? `🤖 ${p.name}` : p.name}
+                    </span>
+                    {p.inJail && !p.bankrupt && (
+                      <span className="hud-jail-mini" title="En prisión">
+                        🔒
+                      </span>
+                    )}
                   </span>
-                </span>
-                <span
-                  className={`hud-player-cash ${pulse === 'gain' ? 'cash-gain' : pulse === 'loss' ? 'cash-loss' : ''}`}
-                >
-                  {shownCash} €
-                </span>
+                  <span
+                    className={`hud-player-cash ${pulse === 'gain' ? 'cash-gain' : pulse === 'loss' ? 'cash-loss' : ''}`}
+                  >
+                    {shownCash} €
+                  </span>
+                </div>
+
+                {ownedList.length > 0 && (
+                  <div className="hud-prop-dots" aria-label={`${ownedList.length} propiedades`}>
+                    {ownedList.slice(0, 14).map((prop) => {
+                      const tile = city.tiles[prop.tileIndex];
+                      const dotColor = tile.group ? city.group_colors[tile.group] : '#8B2DF5';
+                      return (
+                        <span
+                          key={prop.tileIndex}
+                          className={`hud-prop-dot ${prop.mortgaged ? 'is-mortgaged' : ''} ${prop.level > 0 ? 'has-build' : ''}`}
+                          style={{ background: dotColor }}
+                        />
+                      );
+                    })}
+                    {ownedList.length > 14 && (
+                      <span className="hud-prop-more">+{ownedList.length - 14}</span>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -959,7 +1011,7 @@ export const MatchScreen: React.FC<Props> = ({
               <button
                 type="button"
                 disabled={!canLocalAct}
-                className="toy-btn toy-btn-gold"
+                className={`toy-btn toy-btn-gold ${canLocalAct ? 'toy-btn-hero-roll' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => {
                   triggerHaptic('tap');
@@ -975,7 +1027,7 @@ export const MatchScreen: React.FC<Props> = ({
               <button
                 type="button"
                 disabled={!canLocalAct}
-                className="toy-btn toy-btn-gold"
+                className={`toy-btn toy-btn-gold ${canLocalAct ? 'toy-btn-hero-roll' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => {
                   triggerHaptic('tap');
@@ -1082,6 +1134,7 @@ export const MatchScreen: React.FC<Props> = ({
               unmortgageNow,
             })
           }
+          onRematch={onRematch}
           onExitGameOver={onLeave}
         />
       )}

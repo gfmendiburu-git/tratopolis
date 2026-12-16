@@ -495,6 +495,79 @@ function createJailCageVisual(): THREE.Group {
   return cage;
 }
 
+interface DustPuffVisual {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  maxAge: number;
+}
+
+interface CelebrationParticleVisual {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  gravity: number;
+  age: number;
+  maxAge: number;
+}
+
+function createRoundedBoardGeometry(
+  size: number,
+  cornerRadius: number,
+  depth: number,
+  bevelSize: number,
+  bevelThickness: number,
+): THREE.ExtrudeGeometry {
+  const half = size / 2;
+  const r = Math.min(cornerRadius, half * 0.45);
+  const shape = new THREE.Shape();
+  shape.moveTo(-half + r, -half);
+  shape.lineTo(half - r, -half);
+  shape.quadraticCurveTo(half, -half, half, -half + r);
+  shape.lineTo(half, half - r);
+  shape.quadraticCurveTo(half, half, half - r, half);
+  shape.lineTo(-half + r, half);
+  shape.quadraticCurveTo(-half, half, -half, half - r);
+  shape.lineTo(-half, -half + r);
+  shape.quadraticCurveTo(-half, -half, -half + r, -half);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    steps: 1,
+    bevelSize,
+    bevelThickness,
+    curveSegments: 10,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+function getWindowGlowForAtmosphere(atmosphere: AtmosphereId): number {
+  if (atmosphere === 'night') return 1.15;
+  if (atmosphere === 'sunset') return 0.62;
+  return 0.16;
+}
+
+function applyWindowGlowToObject(obj: THREE.Object3D, intensity: number): void {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && mesh.userData?.isWarmWindow) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mat && 'emissiveIntensity' in mat) {
+        mat.emissiveIntensity = intensity;
+      }
+    }
+  });
+}
+
 export class BoardSceneController {
   private canvas: HTMLCanvasElement;
   private graded: ColorGradedRenderer;
@@ -502,11 +575,13 @@ export class BoardSceneController {
   private camera: THREE.PerspectiveCamera;
   private raycaster = new THREE.Raycaster();
   private atmosphere: AtmosphereRig;
+  private currentAtmosphere: AtmosphereId = 'day';
   private layout: TileTransform[];
   private city: NormalizedCityData;
 
   private tileMeshes = new Map<number, THREE.Mesh>();
   private tileTopMaterials = new Map<number, THREE.MeshStandardMaterial>();
+  private tileBounceTimers = new Map<number, number>();
   private ownerMarkers = new Map<number, OwnerMarkerVisual>();
   private buildingGroups = new Map<number, THREE.Group>();
   private buildingLevels = new Map<number, number>();
@@ -514,12 +589,17 @@ export class BoardSceneController {
   private potCoins: THREE.Mesh[] = [];
 
   private characters = new Map<string, CharacterVisualEntry>();
+  private activeHaloGroup = new THREE.Group();
+  private activeHaloOuterMat: THREE.MeshBasicMaterial;
+  private activeHaloInnerMat: THREE.MeshBasicMaterial;
   private diceGroup = new THREE.Group();
   private die1Mesh: THREE.Group;
   private die2Mesh: THREE.Group;
   private die1Shadow: THREE.Mesh;
   private die2Shadow: THREE.Mesh;
   private impactRings: ImpactRingVisual[] = [];
+  private dustPuffs: DustPuffVisual[] = [];
+  private celebrationParticles: CelebrationParticleVisual[] = [];
 
   private activeDice: ActiveDiceAnimation | null = null;
   private activeMove: ActiveMoveAnimation | null = null;
@@ -544,6 +624,7 @@ export class BoardSceneController {
     this.canvas = canvas;
     this.city = getCityData(cityId);
     this.layout = buildBoardLayout();
+    this.currentAtmosphere = atmosphereId;
 
     this.graded = new ColorGradedRenderer(canvas);
     this.scene = new THREE.Scene();
@@ -554,6 +635,30 @@ export class BoardSceneController {
 
     this.buildBoardMeshes();
     this.buildInnerParkDecorations();
+
+    // Active turn luminous ground halo beneath active player
+    this.activeHaloOuterMat = new THREE.MeshBasicMaterial({
+      color: '#FFD34E',
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.activeHaloInnerMat = new THREE.MeshBasicMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const haloOuter = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 32), this.activeHaloOuterMat);
+    haloOuter.rotation.x = -Math.PI / 2;
+    const haloInner = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), this.activeHaloInnerMat);
+    haloInner.rotation.x = -Math.PI / 2;
+    this.activeHaloGroup.add(haloInner, haloOuter);
+    this.activeHaloGroup.position.y = 0.105;
+    this.activeHaloGroup.visible = false;
+    this.scene.add(this.activeHaloGroup);
 
     // Dice setup in central plaza
     this.die1Mesh = createToyDieMesh('gold', 1.05);
@@ -598,14 +703,22 @@ export class BoardSceneController {
   }
 
   private buildBoardMeshes(): void {
-    // Outer chunky toy plinth base
+    // Rounded chunky toy plinth base (beveled purple + warm cream collar frame)
     const basePlinth = new THREE.Mesh(
-      new THREE.BoxGeometry(23.2, 1.2, 23.2),
-      toyMaterial('#8B2DF5', { roughness: 0.55 }),
+      createRoundedBoardGeometry(23.1, 1.55, 1.05, 0.24, 0.22),
+      toyMaterial('#8B2DF5', { roughness: 0.52 }),
     );
-    basePlinth.position.y = -0.62;
+    basePlinth.position.y = -1.24;
     basePlinth.receiveShadow = true;
     this.scene.add(basePlinth);
+
+    const creamCollar = new THREE.Mesh(
+      createRoundedBoardGeometry(22.35, 1.15, 0.14, 0.12, 0.08),
+      toyMaterial('#FFF4DC', { roughness: 0.58 }),
+    );
+    creamCollar.position.y = -0.22;
+    creamCollar.receiveShadow = true;
+    this.scene.add(creamCollar);
 
     // Grass / mint inner park courtyard
     const innerPark = new THREE.Mesh(
@@ -616,10 +729,44 @@ export class BoardSceneController {
     innerPark.receiveShadow = true;
     this.scene.add(innerPark);
 
+    // 4 pastel stone park pathways radiating from central plaza to the 4 inner gardens
+    const pathMat = toyMaterial('#F5E9D3', { roughness: 0.76 });
+    const pathGeo = new THREE.BoxGeometry(1.18, 0.04, 4.9);
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      const path = new THREE.Mesh(pathGeo, pathMat);
+      path.position.set(Math.sin(a) * 6.45, 0.015, Math.cos(a) * 6.45);
+      path.rotation.y = a;
+      path.receiveShadow = true;
+      this.scene.add(path);
+    }
+
+    // Colorful miniature flower dots tucked in the 4 inner park corners
+    const flowerGeo = new THREE.SphereGeometry(0.11, 8, 8);
+    const flowerMats = [
+      toyMaterial('#FF4B78', { roughness: 0.5 }),
+      toyMaterial('#FFD34E', { roughness: 0.45 }),
+      toyMaterial('#24CAFA', { roughness: 0.48 }),
+    ];
+    const gardenCorners: Array<[number, number]> = [
+      [-7.2, -7.2],
+      [7.2, -7.2],
+      [7.2, 7.2],
+      [-7.2, 7.2],
+    ];
+    gardenCorners.forEach(([gx, gz], cIdx) => {
+      for (let f = 0; f < 5; f++) {
+        const ang = (f / 5) * Math.PI * 2 + cIdx;
+        const fl = new THREE.Mesh(flowerGeo, flowerMats[(f + cIdx) % flowerMats.length]);
+        fl.position.set(gx + Math.cos(ang) * 0.72, 0.08, gz + Math.sin(ang) * 0.72);
+        this.scene.add(fl);
+      }
+    });
+
     // Central circular plaza (clear for dice throws) with inlaid Tratópolis · City medallion
     const plazaRim = new THREE.Mesh(
       new THREE.CylinderGeometry(4.95, 5.15, 0.14, 48),
-      toyMaterial('#FFD34E', { roughness: 0.48 }),
+      toyMaterial('#FFD34E', { roughness: 0.46 }),
     );
     plazaRim.position.y = -0.02;
     plazaRim.receiveShadow = true;
@@ -746,11 +893,94 @@ export class BoardSceneController {
   }
 
   setAtmosphere(atmosphere: AtmosphereId): void {
+    this.currentAtmosphere = atmosphere;
     this.atmosphere.applyAtmosphere(atmosphere);
+    const glow = getWindowGlowForAtmosphere(atmosphere);
+    for (const grp of this.buildingGroups.values()) {
+      applyWindowGlowToObject(grp, glow);
+    }
   }
 
   setMoveSpeedMultiplier(multiplier: number): void {
     this.moveSpeedMultiplier = Math.max(0.75, Math.min(2.2, multiplier));
+  }
+
+  triggerTileBounce(tileIndex: number): void {
+    if (this.tileMeshes.has(tileIndex)) {
+      this.tileBounceTimers.set(tileIndex, 0);
+    }
+  }
+
+  triggerCoinBurst(playerId: string, count = 8): void {
+    const entry = this.characters.get(playerId);
+    if (!entry) return;
+    const origin = entry.container.position;
+    this.spawnCoinFountain(origin.x, origin.y + 0.85, origin.z, count, false);
+  }
+
+  triggerTileCelebration(tileIndex: number, accentHex = '#FFD34E', withConfetti = true): void {
+    const tf = this.layout[tileIndex];
+    if (!tf) return;
+    this.triggerTileBounce(tileIndex);
+    this.spawnImpactRing([tf.center.x, 0.1, tf.center.z], 0.85, accentHex);
+    this.spawnCoinFountain(tf.center.x, 0.45, tf.center.z, withConfetti ? 12 : 6, withConfetti);
+  }
+
+  private spawnDustPuff(pos: THREE.Vector3): void {
+    const geo = new THREE.SphereGeometry(0.11, 8, 6);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.random() * 0.6;
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#FFF6E3',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo.clone(), mat);
+      mesh.position.set(pos.x + Math.cos(a) * 0.12, 0.16, pos.z + Math.sin(a) * 0.12);
+      this.scene.add(mesh);
+      this.dustPuffs.push({
+        mesh,
+        vx: Math.cos(a) * (0.65 + Math.random() * 0.35),
+        vy: 0.45 + Math.random() * 0.25,
+        vz: Math.sin(a) * (0.65 + Math.random() * 0.35),
+        age: 0,
+        maxAge: 0.38,
+      });
+    }
+    geo.dispose();
+  }
+
+  private spawnCoinFountain(x: number, y: number, z: number, count: number, includeConfetti: boolean): void {
+    const confettiPalette = ['#FF4B78', '#24CAFA', '#FFD34E', '#8B2DF5', '#2AD8A8'];
+    for (let i = 0; i < count; i++) {
+      const isConfetti = includeConfetti && i % 2 === 1;
+      const geo = isConfetti
+        ? new THREE.BoxGeometry(0.16, 0.03, 0.09)
+        : new THREE.CylinderGeometry(0.13, 0.13, 0.045, 12);
+      const mat = isConfetti
+        ? toyMaterial(confettiPalette[i % confettiPalette.length], { roughness: 0.38 })
+        : toyMaterial('#FFD34E', { roughness: 0.24, metalness: 0.2, emissive: '#FFBC24', emissiveIntensity: 0.22 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = false;
+      this.scene.add(mesh);
+
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+      const speed = (isConfetti ? 1.55 : 1.15) + Math.random() * 0.85;
+      this.celebrationParticles.push({
+        mesh,
+        vx: Math.cos(angle) * speed,
+        vy: (isConfetti ? 3.9 : 3.4) + Math.random() * 1.4,
+        vz: Math.sin(angle) * speed,
+        spinX: (Math.random() - 0.5) * 12,
+        spinY: 8 + Math.random() * 8,
+        spinZ: (Math.random() - 0.5) * 10,
+        gravity: isConfetti ? 5.6 : 9.8,
+        age: 0,
+        maxAge: isConfetti ? 1.35 : 0.95,
+      });
+    }
   }
 
   pickTileAtClientPoint(clientX: number, clientY: number): number | null {
@@ -804,10 +1034,20 @@ export class BoardSceneController {
   }
 
   syncGameState(state: GameState, skipMovedPlayerId?: string): void {
-    this.atmosphere.applyAtmosphere(state.settings.atmosphere);
+    if (this.currentAtmosphere !== state.settings.atmosphere) {
+      this.setAtmosphere(state.settings.atmosphere);
+    } else {
+      this.atmosphere.applyAtmosphere(state.settings.atmosphere);
+    }
     const activePlayer = state.players[state.currentPlayerIndex];
     this.activePlayerId = activePlayer?.id ?? null;
     this.deferredMovePlayerId = skipMovedPlayerId ?? null;
+
+    if (activePlayer) {
+      const activeCharDef = resourceManager.getCharacterById(activePlayer.characterId);
+      this.activeHaloOuterMat.color.set(activeCharDef.accent_color);
+      this.activeHaloInnerMat.color.set(activeCharDef.accent_color);
+    }
 
     // 0. Sync parking pot visual coin pile
     const potCoinCount =
@@ -938,11 +1178,13 @@ export class BoardSceneController {
     const tf = this.layout[tileIndex];
     const tileDef = this.city.tiles[tileIndex];
     const groupColor = tileDef.group ? this.city.group_colors[tileDef.group] : '#2AD8A8';
+    const windowGlow = getWindowGlowForAtmosphere(this.currentAtmosphere);
 
     if (builtUp) {
       this.buildFocusPos.copy(tf.center);
       this.buildFocusOutward.copy(tf.outwardNormal);
       this.buildFocusTimer = 1.15;
+      this.triggerTileCelebration(tileIndex, groupColor, level >= 5);
     }
 
     if (level === 5) {
@@ -951,6 +1193,7 @@ export class BoardSceneController {
         if (this.disposed || this.buildingLevels.get(tileIndex) !== 5) return;
         mesh.position.copy(slot.position);
         mesh.rotation.y = slot.rotationY;
+        applyWindowGlowToObject(mesh, windowGlow);
         if (builtUp) {
           mesh.scale.setScalar(0.01);
           this.buildingPops.push({ object: mesh, age: 0, duration: 0.42 });
@@ -965,6 +1208,7 @@ export class BoardSceneController {
           if (this.disposed || this.buildingLevels.get(tileIndex) !== level) return;
           mesh.position.copy(slot.position);
           mesh.rotation.y = slot.rotationY;
+          applyWindowGlowToObject(mesh, windowGlow);
           if (isNewest) {
             mesh.scale.setScalar(0.01);
             this.buildingPops.push({ object: mesh, age: 0, duration: 0.36 });
@@ -1077,10 +1321,14 @@ export class BoardSceneController {
     };
   }
 
-  private spawnImpactRing(pos: [number, number, number], strength: number): void {
+  private spawnImpactRing(
+    pos: [number, number, number],
+    strength: number,
+    colorHex = '#FFD34E',
+  ): void {
     const geo = new THREE.RingGeometry(0.18, 0.34, 24);
     const mat = new THREE.MeshBasicMaterial({
-      color: '#FFD34E',
+      color: colorHex,
       transparent: true,
       opacity: 0.75 * strength,
       side: THREE.DoubleSide,
@@ -1158,12 +1406,13 @@ export class BoardSceneController {
     entry.container.position.set(sample.position.x, 0.09 + sample.hopY, sample.position.z);
     entry.container.scale.set(sample.scaleXZ, sample.scaleY, sample.scaleXZ);
 
-    // Synced procedural footsteps, jump takeoffs, and jump landings
+    // Synced procedural footsteps, jump takeoffs, jump landings & landing dust puffs
     if (sample.animState === 'jump' && mv.lastAnimState !== 'jump') {
       playJumpTakeoffSfx();
       mv.stepAccumulator = 0;
     } else if (mv.lastAnimState === 'jump' && sample.animState !== 'jump') {
       playJumpLandSfx();
+      this.spawnDustPuff(sample.position);
       mv.stepAccumulator = 0;
     } else if (sample.animState === 'walk' || sample.animState === 'run') {
       mv.stepAccumulator += moveDt;
@@ -1193,24 +1442,34 @@ export class BoardSceneController {
       );
       while (mv.lastTileStepIdx < reachedIdx) {
         mv.lastTileStepIdx += 1;
-        mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
+        const reachedTile = mv.plan.tileIndices[mv.lastTileStepIdx];
+        this.triggerTileBounce(reachedTile);
+        mv.onTileReached?.(reachedTile);
       }
     }
 
     if (mv.elapsed >= mv.plan.totalDuration) {
       if (mv.lastAnimState === 'jump') {
         playJumpLandSfx();
+        this.spawnDustPuff(mv.endPos);
       }
       while (mv.lastTileStepIdx < totalSteps) {
         mv.lastTileStepIdx += 1;
-        mv.onTileReached?.(mv.plan.tileIndices[mv.lastTileStepIdx]);
+        const reachedTile = mv.plan.tileIndices[mv.lastTileStepIdx];
+        this.triggerTileBounce(reachedTile);
+        mv.onTileReached?.(reachedTile);
       }
-      entry.currentTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
+      const destTile = mv.plan.tileIndices[mv.plan.tileIndices.length - 1];
+      entry.currentTile = destTile;
       entry.restPos.copy(mv.endPos);
       entry.sidestepOffset.set(0, 0, 0);
       entry.container.position.copy(mv.endPos);
       entry.container.scale.set(1, 1, 1);
       entry.instance.setAnimationState('idle');
+      const destTf = this.layout[destTile];
+      if (destTf) {
+        this.spawnImpactRing([destTf.center.x, 0.09, destTf.center.z], 0.65, '#FFD34E');
+      }
       const cb = mv.onComplete;
       this.activeMove = null;
       cb?.();
@@ -1378,6 +1637,92 @@ export class BoardSceneController {
     this.updateBystanders(dt, moveInfo ? moveInfo.position : null, moverId);
     for (const entry of this.characters.values()) {
       entry.instance.update(dt, this.elapsedSec);
+    }
+
+    // Update active player luminous ground halo
+    const activeChar = this.activePlayerId ? this.characters.get(this.activePlayerId) : null;
+    if (activeChar && activeChar.container.visible && !this.activeDice) {
+      this.activeHaloGroup.visible = true;
+      this.activeHaloGroup.position.set(
+        activeChar.container.position.x,
+        0.105,
+        activeChar.container.position.z,
+      );
+      const pulse = 1 + Math.sin(this.elapsedSec * 4.4) * 0.09;
+      this.activeHaloGroup.scale.setScalar(pulse);
+      this.activeHaloOuterMat.opacity = 0.56 + Math.sin(this.elapsedSec * 4.4) * 0.22;
+    } else {
+      this.activeHaloGroup.visible = false;
+    }
+
+    // Update bouncy toy-key tile dips
+    for (const [tileIndex, age] of Array.from(this.tileBounceTimers.entries())) {
+      const nextAge = age + dt;
+      const mesh = this.tileMeshes.get(tileIndex);
+      if (!mesh) {
+        this.tileBounceTimers.delete(tileIndex);
+        continue;
+      }
+      const dur = 0.34;
+      if (nextAge >= dur) {
+        mesh.position.y = 0;
+        this.tileBounceTimers.delete(tileIndex);
+      } else {
+        this.tileBounceTimers.set(tileIndex, nextAge);
+        const p = nextAge / dur;
+        // Quick elastic press down then gentle upward spring back
+        const yOff = -Math.sin(p * Math.PI) * 0.058 * Math.exp(-p * 2.2);
+        mesh.position.y = yOff;
+      }
+    }
+
+    // Update jump landing dust puffs
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const d = this.dustPuffs[i];
+      d.age += dt;
+      const p = Math.min(1, d.age / d.maxAge);
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      d.vx *= 0.92;
+      d.vz *= 0.92;
+      d.mesh.scale.setScalar(1 + p * 1.45);
+      (d.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.65;
+      if (p >= 1) {
+        this.scene.remove(d.mesh);
+        d.mesh.geometry.dispose();
+        (d.mesh.material as THREE.Material).dispose();
+        this.dustPuffs.splice(i, 1);
+      }
+    }
+
+    // Update 3D coin & celebration confetti particles
+    for (let i = this.celebrationParticles.length - 1; i >= 0; i--) {
+      const c = this.celebrationParticles[i];
+      c.age += dt;
+      const p = Math.min(1, c.age / c.maxAge);
+      c.vy -= c.gravity * dt;
+      c.mesh.position.x += c.vx * dt;
+      c.mesh.position.y += c.vy * dt;
+      c.mesh.position.z += c.vz * dt;
+      if (c.mesh.position.y < 0.14) {
+        c.mesh.position.y = 0.14;
+        c.vy = Math.abs(c.vy) * 0.38;
+        c.vx *= 0.72;
+        c.vz *= 0.72;
+      }
+      c.mesh.rotation.x += c.spinX * dt;
+      c.mesh.rotation.y += c.spinY * dt;
+      c.mesh.rotation.z += c.spinZ * dt;
+      if (p > 0.72) {
+        c.mesh.scale.setScalar(Math.max(0.01, (1 - p) / 0.28));
+      }
+      if (p >= 1) {
+        this.scene.remove(c.mesh);
+        c.mesh.geometry.dispose();
+        (c.mesh.material as THREE.Material).dispose();
+        this.celebrationParticles.splice(i, 1);
+      }
     }
 
     // Update building pop-in animations
