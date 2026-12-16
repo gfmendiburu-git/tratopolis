@@ -1,6 +1,6 @@
 {
   "name": "tratopolis",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "type": "module",
   "description": "Tratópolis — Juego móvil 3D de compraventa de calles y propiedades ambientado en Tudela",
